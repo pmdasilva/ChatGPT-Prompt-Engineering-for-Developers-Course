@@ -8,101 +8,356 @@ HTML_PAGE = r"""<!doctype html>
     :root {
       color-scheme: light;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: #172033;
-      background: #f3f6fb;
+    color: #1c2a4b;
+    background: #f3f5f9;
+    --navy: #1c2a4b;
+    --slate: #323f62;
+    --bluegray: #485479;
+    --lavender: #5e698f;
+    --mist: #747ea6;
+    --line: #e0e4ee;
     }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; }
     header {
-      background: linear-gradient(120deg, #173b71, #2767b2);
+    background: linear-gradient(115deg, var(--navy), var(--slate));
       color: white;
-      padding: 28px max(20px, calc((100% - 980px) / 2));
+    padding: 22px 32px;
     }
-    header h1 { margin: 0 0 6px; font-size: clamp(1.45rem, 3vw, 2rem); }
-    header p { margin: 0; color: #dceaff; }
-    main { max-width: 980px; margin: 24px auto; padding: 0 18px 40px; }
-    nav { display: flex; gap: 8px; border-bottom: 1px solid #d5deeb; margin-bottom: 20px; }
+    .topbar-inner {
+    max-width: 1600px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    }
+    .brand-mark {
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    border: 1px solid #ffffff36;
+    border-radius: 15px;
+    background: #ffffff14;
+    color: white;
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: .04em;
+    }
+    header h1 { margin: 0 0 4px; font-size: clamp(1.35rem, 2.4vw, 1.85rem); }
+    header p { margin: 0; color: #e0e4ef; font-size: .96rem; }
+    .service-pill {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-left: auto;
+    padding: 9px 14px;
+    border: 1px solid #ffffff35;
+    border-radius: 999px;
+    color: #f3f4f8;
+    font-size: .9rem;
+    }
+    .service-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mist); }
+    .app-layout {
+    width: min(100% - 64px, 1600px);
+    min-height: calc(100vh - 92px);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: 30px;
+    align-items: start;
+    }
+    .sidebar {
+    position: sticky;
+    top: 24px;
+    margin-top: 26px;
+    min-height: 520px;
+    padding: 22px 14px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    background: var(--navy);
+    color: white;
+    box-shadow: 0 18px 42px #1c2a4b20;
+    }
+    .sidebar-label {
+    margin: 4px 10px 12px;
+    color: #c4cada;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    }
+    nav { display: grid; gap: 7px; }
     button, input, select, textarea { font: inherit; }
     button {
-      border: 0; border-radius: 8px; padding: 10px 15px; cursor: pointer;
-      background: #e7edf6; color: #203047; font-weight: 600;
+    border: 0;
+    border-radius: 9px;
+    padding: 11px 15px;
+    cursor: pointer;
+    background: #eaedf4;
+    color: var(--navy);
+    font-weight: 650;
+    transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
     }
-    button:hover { filter: brightness(.97); }
+    button:hover { transform: translateY(-1px); }
     button:disabled { opacity: .55; cursor: not-allowed; }
-    nav button { border-radius: 8px 8px 0 0; background: transparent; color: #526179; }
-    nav button.active { background: white; color: #1759a6; box-shadow: inset 0 -3px #2474c7; }
-    button.primary { background: #1768b5; color: white; }
-    button.secondary { background: white; border: 1px solid #ccd6e4; }
-    .panel, .card {
-      background: white; border: 1px solid #e0e7f0; border-radius: 12px;
-      box-shadow: 0 5px 20px #1c37600b;
+    nav button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: transparent;
+    color: #e1e4ed;
+    text-align: left;
     }
-    .panel { padding: clamp(16px, 3vw, 26px); }
-    .card { padding: 18px; margin: 12px 0; }
-    .view[hidden], [hidden] { display: none !important; }
-    h2 { margin: 0 0 16px; font-size: 1.25rem; }
-    h3 { margin: 0 0 10px; font-size: 1rem; }
-    label { display: block; margin: 12px 0 6px; font-weight: 600; color: #34445c; }
-    input, select, textarea {
-      width: 100%; padding: 10px 11px; border: 1px solid #cbd6e4;
-      border-radius: 7px; background: white; color: #172033;
+    nav button:hover { background: #ffffff12; }
+    nav button.active {
+    background: var(--bluegray);
+    color: white;
+    box-shadow: inset 3px 0 var(--mist);
     }
-    textarea { min-height: 150px; resize: vertical; }
-    input[type="checkbox"] { width: auto; margin-right: 8px; }
-    input[type="range"] { padding: 0; }
-    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-    .muted { color: #65748b; font-size: .92rem; }
-    #notice { margin: 0 0 14px; padding: 11px 14px; border-radius: 8px; }
+    .nav-icon {
+    width: 27px;
+    height: 27px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #ffffff35;
+    border-radius: 8px;
+    color: #e0e4ef;
+    font-size: .72rem;
+    font-weight: 700;
+    }
+    nav button.active .nav-icon { background: #ffffff1a; border-color: #ffffff50; }
+    .sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin: auto 4px 0;
+    padding: 17px 8px 2px;
+    border-top: 1px solid #ffffff25;
+    }
+    .sidebar-avatar {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--lavender);
+    font-size: .8rem;
+    font-weight: 800;
+    }
+    .sidebar-footer strong { display: block; font-size: .86rem; }
+    .sidebar-footer span { color: #c4cada; font-size: .76rem; }
+    main { min-width: 0; margin: 0; padding: 26px 0 42px; }
+    #notice { margin: 0 0 16px; padding: 12px 15px; border-radius: 10px; }
     #notice:empty { display: none; }
-    #notice.error { color: #8c2525; background: #fff0ef; }
-    #notice.success { color: #205a39; background: #eaf8ef; }
-    #messages {
-      min-height: 280px; max-height: 54vh; overflow-y: auto; padding: 8px 2px;
+    #notice.error { color: #8c2525; background: #fff0ef; border: 1px solid #f3ceca; }
+    #notice.success { color: #205a39; background: #eaf8ef; border: 1px solid #ccebd7; }
+    .panel, .card {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 8px 28px #1c2a4b0d;
     }
-    .message { max-width: 88%; padding: 12px 14px; border-radius: 12px; margin: 10px 0; }
-    .message.user { margin-left: auto; background: #e9f2ff; }
-    .message.assistant { margin-right: auto; background: #f1f3f7; }
-    .message strong { display: block; font-size: .8rem; color: #53647b; margin-bottom: 5px; }
-    .message .content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-    .chat-form { display: flex; gap: 8px; margin-top: 10px; }
+    .panel { min-height: calc(100vh - 144px); padding: clamp(24px, 3.2vw, 42px); }
+    .card { padding: 20px; margin: 12px 0; background: #f8f9fc; }
+    #prompt-summary { white-space: pre-line; line-height: 1.55; }
+    .view[hidden], [hidden] { display: none !important; }
+    h2 { margin: 0 0 18px; color: var(--navy); font-size: clamp(1.35rem, 2vw, 1.7rem); }
+    h3 { margin: 0 0 10px; font-size: 1rem; }
+    label { display: block; margin: 12px 0 7px; font-weight: 650; color: var(--slate); }
+    input, select, textarea {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 13px;
+    border: 1px solid #d1d7e4;
+    border-radius: 9px;
+    background: white;
+    color: var(--navy);
+    outline: none;
+    }
+    input:focus, select:focus, textarea:focus {
+    border-color: var(--lavender);
+    box-shadow: 0 0 0 3px #5e698f24;
+    }
+    textarea { min-height: 190px; resize: vertical; }
+    input[type="checkbox"] { width: 18px; min-height: 18px; margin-right: 9px; accent-color: var(--bluegray); }
+    input[type="range"] { min-height: 24px; padding: 0; accent-color: var(--bluegray); }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; margin-top: 20px; }
+    .muted { color: var(--lavender); font-size: .94rem; line-height: 1.55; }
+    button.primary { background: var(--slate); color: white; }
+    button.primary:hover { background: var(--bluegray); box-shadow: 0 5px 14px #1c2a4b26; }
+    button.secondary { background: white; border: 1px solid #cfd5e3; color: var(--slate); }
+    button.secondary:hover { background: #f3f5f9; }
+    #chat-view { display: flex; flex-direction: column; }
+    #chat-view[hidden] { display: none !important; }
+    .chat-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+    .chat-prompt { width: min(440px, 60%); }
+    #messages {
+    flex: 1;
+    min-height: 45vh;
+    max-height: 58vh;
+    overflow-y: auto;
+    margin: 22px 0 16px;
+    padding: 18px 12px;
+    border: 1px solid #e7eaf1;
+    border-radius: 13px;
+    background: #fafbfc;
+    }
+    .welcome-message { display: grid; place-content: center; min-height: 38vh; text-align: center; color: var(--lavender); }
+    .welcome-mark { margin: 0 auto 13px; font-size: 2rem; }
+    .welcome-message h2 { margin: 0 0 8px; font-size: 1.4rem; }
+    .welcome-message p { margin: 0; }
+    .message { max-width: 82%; padding: 15px 18px; border-radius: 14px; margin: 12px 0; }
+    .message.user { margin-left: auto; background: #eaedf4; }
+    .message.assistant { margin-right: auto; border: 1px solid #e2e6ef; background: white; }
+    .message > strong { display: block; font-size: .82rem; color: var(--lavender); margin-bottom: 9px; }
+    .message .content { overflow-wrap: anywhere; line-height: 1.7; }
+    .message .content h1, .message .content h2, .message .content h3 {
+      margin: 18px 0 9px;
+      color: var(--navy);
+      line-height: 1.3;
+    }
+    .message .content h1 { font-size: 1.35rem; }
+    .message .content h2 { font-size: 1.2rem; }
+    .message .content h3 { font-size: 1.05rem; }
+    .message .content p { margin: 8px 0 14px; }
+    .message .content ul, .message .content ol { margin: 8px 0 16px; padding-left: 25px; }
+    .message .content li { margin: 5px 0; padding-left: 3px; }
+    .message .content li::marker { color: var(--lavender); }
+    .message .content strong { color: var(--navy); font-weight: 750; }
+    .message .content em { color: var(--bluegray); }
+    .message .content code {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #eaedf4;
+      color: var(--slate);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .message .content pre {
+      overflow-x: auto;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #f3f5f9;
+    }
+    .message .content pre code { padding: 0; background: transparent; }
+    .message .content blockquote {
+      margin: 12px 0;
+      padding: 2px 14px;
+      border-left: 3px solid var(--mist);
+      color: var(--bluegray);
+    }
+    .message .content a { color: var(--bluegray); text-decoration-thickness: 1px; }
+    .chat-form { display: flex; gap: 10px; margin-top: 0; }
     .chat-form input { flex: 1; }
+    .chat-form input { min-height: 54px; font-size: 1rem; }
+    .chat-form button { min-width: 112px; }
     .check-row { display: flex; align-items: center; margin: 14px 0; }
     .check-row label { display: inline; margin: 0; }
-    .result { min-height: 80px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-    @media (max-width: 640px) {
-      main { margin-top: 14px; }
-      nav { gap: 0; }
-      nav button { flex: 1; padding: 10px 6px; font-size: .9rem; }
-      .grid { grid-template-columns: 1fr; gap: 0; }
-      .message { max-width: 96%; }
+    .result {
+    min-height: 170px;
+    padding: 18px;
+    border: 1px solid #e2e6ef;
+    border-radius: 12px;
+    background: #fafbfc;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+    }
+    @media (max-height: 700px) and (min-width: 681px) {
+    header { padding-top: 14px; padding-bottom: 14px; }
+    .app-layout { min-height: calc(100vh - 70px); }
+    .sidebar { min-height: calc(100vh - 104px); margin-top: 16px; padding: 16px 12px; }
+    main { padding-top: 16px; padding-bottom: 18px; }
+    .panel { min-height: calc(100vh - 106px); padding: 20px; }
+    #messages { min-height: 27vh; max-height: 35vh; margin: 12px 0; padding: 10px; }
+    .welcome-message { min-height: 25vh; }
+    }
+    @media (max-width: 900px) {
+    .app-layout { grid-template-columns: 205px minmax(0, 1fr); gap: 20px; }
+    .sidebar { padding: 18px 10px; }
+    .panel { padding: 24px; }
+    }
+    @media (max-width: 680px) {
+    header { padding: 17px 18px; }
+    .brand-mark { width: 42px; height: 42px; border-radius: 12px; }
+    .service-pill { display: none; }
+    .app-layout { width: min(100% - 28px, 600px); display: block; }
+    .sidebar { position: static; min-height: auto; margin-top: 14px; padding: 10px; border-radius: 13px; }
+    .sidebar-label, .sidebar-footer { display: none; }
+    nav { display: flex; gap: 4px; }
+    nav button { flex: 1; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 6px; font-size: .86rem; }
+    .nav-icon { display: none; }
+    main { padding: 14px 0 28px; }
+    .panel { min-height: calc(100vh - 205px); padding: 18px; border-radius: 13px; }
+    .grid { grid-template-columns: 1fr; gap: 4px; }
+    .chat-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
+    .chat-prompt { width: 100%; }
+    .chat-toolbar .actions { margin-top: 0; }
+    #messages { min-height: 30vh; max-height: 40vh; margin-top: 15px; padding: 12px 8px; }
+    .welcome-message { min-height: 27vh; }
+    .message { max-width: 96%; padding: 12px 14px; }
+    .chat-form { align-items: stretch; }
+    .chat-form button { min-width: 86px; padding: 10px; }
+    .actions button { flex: 1; }
+    }
+    @media (max-width: 390px) {
+    nav button { font-size: .78rem; }
+    .chat-form { flex-direction: column; }
+    .chat-form button { width: 100%; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>Tutor de IA &amp; Machine Learning</h1>
-    <p>Tire dúvidas, configure prompts e teste suas ideias.</p>
+    <div class="topbar-inner">
+    <div class="brand-mark" aria-hidden="true">IA</div>
+    <div>
+      <h1>Tutor de IA &amp; Machine Learning</h1>
+      <p>Aprenda no seu ritmo, com respostas guiadas por IA.</p>
+    </div>
+    <div class="service-pill"><span class="service-dot"></span>DeepSeek</div>
+    </div>
   </header>
-  <main>
-    <div id="notice" role="status" aria-live="polite"></div>
+  <div class="app-layout">
+    <aside class="sidebar">
+    <div class="sidebar-label">MENU PRINCIPAL</div>
     <nav aria-label="Seções">
-      <button class="active" data-view="chat-view">Chat</button>
-      <button data-view="config-view">Configuração do prompt</button>
-      <button data-view="playground-view">Playground</button>
+      <button class="active" data-view="chat-view"><span class="nav-icon" aria-hidden="true">01</span>Chat</button>
+      <button data-view="config-view"><span class="nav-icon" aria-hidden="true">02</span>Configuração do prompt</button>
+      <button data-view="playground-view"><span class="nav-icon" aria-hidden="true">03</span>Playground</button>
     </nav>
+    <div class="sidebar-footer">
+      <div class="sidebar-avatar" aria-hidden="true">IA</div>
+      <div><strong>Seu tutor</strong><span>Pronto para ajudar</span></div>
+    </div>
+    </aside>
+    <main>
+    <div id="notice" role="status" aria-live="polite"></div>
 
     <section id="chat-view" class="view panel">
-      <div class="grid">
-        <div>
+      <div class="chat-toolbar">
+        <div class="chat-prompt">
           <label for="active-prompt">Prompt ativo</label>
           <select id="active-prompt"></select>
         </div>
-        <div class="actions" style="align-items:end">
+        <div class="actions">
           <button id="clear-chat" class="secondary" type="button">Limpar conversa</button>
         </div>
+        </div>
+      <div id="messages" aria-live="polite">
+        <div id="welcome-message" class="welcome-message">
+          <div class="welcome-mark" aria-hidden="true">✦</div>
+          <h2>Como posso ajudar?</h2>
+          <p>Faça uma pergunta sobre IA ou Machine Learning para começar.</p>
+        </div>
       </div>
-      <div id="messages" aria-live="polite"></div>
       <form id="chat-form" class="chat-form">
         <input id="chat-message" maxlength="8000" placeholder="Escreva sua pergunta sobre IA..." required>
         <button id="send-chat" class="primary" type="submit">Enviar</button>
@@ -118,7 +373,7 @@ HTML_PAGE = r"""<!doctype html>
           <select id="config-prompt"></select>
         </div>
         <div id="prompt-summary" class="card" aria-live="polite"></div>
-      </div>
+        </div>
       <div class="actions">
         <button id="refresh-prompts" class="secondary" type="button">Atualizar prompts</button>
         <button id="add-prompt" class="primary" type="button">Adicionar novo prompt</button>
@@ -136,7 +391,7 @@ HTML_PAGE = r"""<!doctype html>
             <label for="prompt-description">Dados/descrição</label>
             <input id="prompt-description" maxlength="500">
           </div>
-        </div>
+          </div>
         <label for="prompt-instructions">Instrução do prompt</label>
         <textarea id="prompt-instructions" maxlength="20000" required></textarea>
         <div class="grid">
@@ -151,11 +406,11 @@ HTML_PAGE = r"""<!doctype html>
             <label for="max-tokens">Tokens máximos por resposta</label>
             <input id="max-tokens" type="number" min="1" max="65536" step="256" required>
           </div>
-        </div>
+          </div>
         <div class="check-row">
           <input id="thinking-enabled" type="checkbox">
           <label for="thinking-enabled">Ativar thinking</label>
-        </div>
+          </div>
         <label for="temperature">Temperatura: <span id="temperature-value">0.7</span></label>
         <input id="temperature" type="range" min="0" max="2" step="0.1" value="0.7">
         <p class="muted">Com thinking ligado, o DeepSeek ignora a temperatura.</p>
@@ -183,14 +438,15 @@ HTML_PAGE = r"""<!doctype html>
           <label for="playground-message">Digite uma mensagem</label>
           <input id="playground-message" maxlength="8000" placeholder="Escreva uma mensagem de teste">
         </div>
-      </div>
+        </div>
       <div class="actions">
         <button id="run-playground" class="primary" type="button">Executar teste</button>
-      </div>
+        </div>
       <h3>Resposta</h3>
       <div id="playground-result" class="result"></div>
     </section>
-  </main>
+    </main>
+  </div>
   <script>
     const $ = (selector) => document.querySelector(selector);
     const state = { prompts: [], activeName: "Padrão", editingName: null, history: [] };
@@ -256,17 +512,155 @@ HTML_PAGE = r"""<!doctype html>
       document.querySelectorAll("nav button").forEach((button) => {
         button.classList.toggle("active", button.dataset.view === viewId);
       });
+      window.scrollTo({ top: 0, behavior: "smooth" });
       showNotice("");
     }
 
+    function appendInline(parent, text) {
+      const tokenPattern = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
+      let lastIndex = 0;
+
+      for (const match of text.matchAll(tokenPattern)) {
+        parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+        const token = match[0];
+        const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+        if (link) {
+          const anchor = document.createElement("a");
+          anchor.href = link[2];
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+          appendInline(anchor, link[1]);
+          parent.append(anchor);
+        } else if (
+          (token.startsWith("**") && token.endsWith("**")) ||
+          (token.startsWith("__") && token.endsWith("__"))
+        ) {
+          const strong = document.createElement("strong");
+          strong.textContent = token.slice(2, -2);
+          parent.append(strong);
+        } else if (token.startsWith("`") && token.endsWith("`")) {
+          const code = document.createElement("code");
+          code.textContent = token.slice(1, -1);
+          parent.append(code);
+        } else {
+          const emphasis = document.createElement("em");
+          emphasis.textContent = token.slice(1, -1);
+          parent.append(emphasis);
+        }
+        lastIndex = match.index + token.length;
+      }
+
+      parent.append(document.createTextNode(text.slice(lastIndex)));
+    }
+
+    function renderMarkdown(container, markdown) {
+      let paragraph = [];
+      let list = null;
+      let codeLines = [];
+      let insideCode = false;
+
+      function flushParagraph() {
+        if (!paragraph.length) return;
+        const element = document.createElement("p");
+        appendInline(element, paragraph.join(" "));
+        container.append(element);
+        paragraph = [];
+      }
+
+      function flushList() {
+        list = null;
+      }
+
+      for (const line of String(markdown).replace(/\r\n?/g, "\n").split("\n")) {
+        if (line.trim().startsWith("```")) {
+          flushParagraph();
+          flushList();
+          if (insideCode) {
+            const pre = document.createElement("pre");
+            const code = document.createElement("code");
+            code.textContent = codeLines.join("\n");
+            pre.append(code);
+            container.append(pre);
+            codeLines = [];
+          }
+          insideCode = !insideCode;
+          continue;
+        }
+
+        if (insideCode) {
+          codeLines.push(line);
+          continue;
+        }
+
+        if (!line.trim()) {
+          flushParagraph();
+          flushList();
+          continue;
+        }
+
+        const heading = line.match(/^(#{1,3})\s+(.+)$/);
+        if (heading) {
+          flushParagraph();
+          flushList();
+          const element = document.createElement(`h${heading[1].length}`);
+          appendInline(element, heading[2]);
+          container.append(element);
+          continue;
+        }
+
+        const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
+        const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+        if (bullet || ordered) {
+          flushParagraph();
+          const listType = bullet ? "ul" : "ol";
+          if (!list || list.tagName.toLowerCase() !== listType) {
+            flushList();
+            list = document.createElement(listType);
+            container.append(list);
+          }
+          const item = document.createElement("li");
+          appendInline(item, (bullet || ordered)[1]);
+          list.append(item);
+          continue;
+        }
+
+        const quote = line.match(/^>\s?(.*)$/);
+        if (quote) {
+          flushParagraph();
+          flushList();
+          const blockquote = document.createElement("blockquote");
+          appendInline(blockquote, quote[1]);
+          container.append(blockquote);
+          continue;
+        }
+
+        flushList();
+        paragraph.push(line.trim());
+      }
+
+      flushParagraph();
+      if (insideCode) {
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        code.textContent = codeLines.join("\n");
+        pre.append(code);
+        container.append(pre);
+      }
+    }
+
     function appendMessage(role, content) {
+      $("#welcome-message")?.remove();
       const message = document.createElement("article");
       message.className = `message ${role}`;
       const label = document.createElement("strong");
       label.textContent = role === "user" ? "Você" : "Tutor";
       const text = document.createElement("div");
       text.className = "content";
-      text.textContent = content;
+      if (role === "assistant") {
+        renderMarkdown(text, content);
+      } else {
+        text.textContent = content;
+      }
       message.append(label, text);
       $("#messages").append(message);
       $("#messages").scrollTop = $("#messages").scrollHeight;
@@ -428,7 +822,8 @@ HTML_PAGE = r"""<!doctype html>
             history: [],
           }),
         });
-        $("#playground-result").textContent = response.answer;
+        $("#playground-result").replaceChildren();
+        renderMarkdown($("#playground-result"), response.answer);
         showNotice("");
       } catch (error) {
         showNotice(error.message, true);
