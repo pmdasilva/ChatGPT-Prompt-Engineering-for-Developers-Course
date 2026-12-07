@@ -146,6 +146,7 @@ class PromptProfile:
     thinking_enabled: bool
     reference_count: int
     max_tokens: int
+    profile_id: str | None = None
 
 
 DEFAULT_PROMPT_PROFILE = PromptProfile(
@@ -161,9 +162,13 @@ DEFAULT_PROMPT_PROFILE = PromptProfile(
 )
 
 
-def create_client() -> OpenAI:
+def load_environment() -> None:
     env_file = Path(__file__).resolve().with_name(".env")
     load_dotenv(env_file)
+
+
+def create_client() -> OpenAI:
+    load_environment()
 
     api_key = os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
