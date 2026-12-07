@@ -1,8 +1,7 @@
-import json
-from dataclasses import asdict
-from pathlib import Path
+import logging
 
 import streamlit as st
+from pymongo.errors import PyMongoError
 
 from chatbot import (
     DEFAULT_PROMPT_PROFILE,
@@ -11,35 +10,22 @@ from chatbot import (
     PromptProfile,
     create_client,
     generate_answer,
+    load_environment,
 )
+from prompt_storage import (
+    DuplicatePromptNameError,
+    PromptStorageError,
+    load_prompt_profiles,
+    save_prompt_profile,
+)
+
+load_environment()
 
 st.set_page_config(
     page_title="Tutor de IA & Machine Learning",
     page_icon="🤖",
     layout="centered",
 )
-
-PROMPT_PROFILES_FILE = Path(__file__).resolve().with_name("prompt_profiles.json")
-
-
-def load_prompt_profiles() -> list[PromptProfile]:
-    if not PROMPT_PROFILES_FILE.exists():
-        return []
-
-    data = json.loads(PROMPT_PROFILES_FILE.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        raise ValueError("O arquivo local de prompts deve conter uma lista.")
-    return [PromptProfile(**profile) for profile in data]
-
-
-def save_prompt_profiles(profiles: list[PromptProfile]) -> None:
-    serialized = json.dumps(
-        [asdict(profile) for profile in profiles],
-        ensure_ascii=False,
-        indent=2,
-    )
-    PROMPT_PROFILES_FILE.write_text(serialized, encoding="utf-8")
-
 
 def open_prompt_dialog(mode: str, profile: PromptProfile) -> None:
     st.session_state.prompt_form_id += 1
@@ -169,6 +155,7 @@ def prompt_dialog() -> None:
             thinking_enabled=thinking_enabled,
             reference_count=reference_count,
             max_tokens=max_tokens,
+            profile_id=initial_profile.profile_id if is_editing else None,
         )
         profiles = list(st.session_state.prompt_profiles)
         if is_editing:
@@ -183,11 +170,27 @@ def prompt_dialog() -> None:
             if profile_index is None:
                 st.error("O prompt que você tentou editar não foi encontrado.")
                 return
+
+        try:
+            profile = save_prompt_profile(
+                profile,
+                previous_name=editing_name if is_editing else None,
+            )
+        except DuplicatePromptNameError:
+            st.error("Já existe um prompt com esse nome.")
+            return
+        except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
+            logging.exception("Falha ao salvar perfil de prompt.")
+            st.error(
+                "Não foi possível salvar o prompt. Verifique a configuração "
+                "do armazenamento e tente novamente."
+            )
+            return
+
+        if is_editing:
             profiles[profile_index] = profile
         else:
             profiles.append(profile)
-
-        save_prompt_profiles(profiles)
         st.session_state.prompt_profiles = profiles
         st.session_state.active_prompt_name = profile.name
         st.session_state.prompt_saved = (
@@ -203,7 +206,15 @@ st.title("🤖 Tutor de IA & Machine Learning")
 st.caption("Tire dúvidas e aprenda IA passo a passo.")
 
 if "prompt_profiles" not in st.session_state:
-    st.session_state.prompt_profiles = load_prompt_profiles()
+    try:
+        st.session_state.prompt_profiles = load_prompt_profiles()
+    except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
+        logging.exception("Falha ao carregar perfis de prompt.")
+        st.error(
+            "Não foi possível carregar os prompts. Verifique a configuração "
+            "do armazenamento e a conexão com o banco de dados."
+        )
+        st.stop()
 if "active_prompt_name" not in st.session_state:
     st.session_state.active_prompt_name = DEFAULT_PROMPT_PROFILE.name
 if "prompt_form_id" not in st.session_state:
@@ -241,6 +252,14 @@ with st.sidebar:
     st.write(
         "Converse sobre conceitos, técnicas e aplicações de IA e Machine Learning."
     )
+    if st.button("Atualizar prompts compartilhados", use_container_width=True):
+        try:
+            st.session_state.prompt_profiles = load_prompt_profiles()
+        except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
+            logging.exception("Falha ao atualizar perfis de prompt.")
+            st.error("Não foi possível atualizar a lista de prompts.")
+        else:
+            st.rerun()
     if st.button("Limpar conversa", use_container_width=True):
         st.session_state.messages = []
     st.caption(f"Prompt ativo: {active_profile.name}")
@@ -298,6 +317,7 @@ with chat_tab:
 
 with config_tab:
     st.subheader("Prompts salvos")
+    st.caption("Os prompts são compartilhados com os demais visitantes do app.")
     selected_name = st.selectbox(
         "Prompt ativo",
         prompt_names,
