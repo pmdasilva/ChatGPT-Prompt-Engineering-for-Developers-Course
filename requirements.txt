@@ -5,3 +5,5 @@ streamlit>=1.35.0
 openai>=1.66.0
 pymongo>=4.10,<5
 dnspython>=2.7,<3
+fastapi>=0.117.1,<1
+uvicorn>=0.30,<1

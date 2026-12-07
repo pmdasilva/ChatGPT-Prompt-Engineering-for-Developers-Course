@@ -1,6 +1,12 @@
 import logging
+from dataclasses import asdict
+from functools import lru_cache
+from typing import Literal
 
-import streamlit as st
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from openai import OpenAI, OpenAIError
+from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import PyMongoError
 
 from chatbot import (
@@ -18,392 +24,214 @@ from prompt_storage import (
     load_prompt_profiles,
     save_prompt_profile,
 )
+from web_ui import HTML_PAGE
 
 load_environment()
 
-st.set_page_config(
-    page_title="Tutor de IA & Machine Learning",
-    page_icon="🤖",
-    layout="centered",
-)
-
-def open_prompt_dialog(mode: str, profile: PromptProfile) -> None:
-    st.session_state.prompt_form_id += 1
-    st.session_state.prompt_dialog_mode = mode
-    st.session_state.prompt_dialog_profile = profile
-    st.session_state.editing_prompt_name = profile.name if mode == "edit" else None
-    st.session_state.show_prompt_dialog = True
+app = FastAPI(title="Tutor de IA & Machine Learning")
+logger = logging.getLogger(__name__)
 
 
-@st.dialog("Configuração do prompt")
-def prompt_dialog() -> None:
-    form_id = st.session_state.prompt_form_id
-    prefix = f"new_prompt_{form_id}"
-    initial_profile = st.session_state.prompt_dialog_profile
-    is_editing = st.session_state.prompt_dialog_mode == "edit"
+class PromptInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=500)
+    instructions: str = Field(min_length=1, max_length=20_000)
+    model: Literal["DeepSeek"] = "DeepSeek"
+    model_version: str
+    temperature: float = Field(ge=0, le=2)
+    thinking_enabled: bool
+    reference_count: int = Field(ge=0, le=100)
+    max_tokens: int = Field(ge=1, le=MAX_OUTPUT_TOKENS)
 
-    st.subheader("Editar prompt" if is_editing else "Adicionar novo prompt")
+    @field_validator("name", "instructions")
+    @classmethod
+    def require_nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Este campo não pode ficar vazio.")
+        return value.strip()
 
-    name = st.text_input(
-        "Nome do prompt",
-        value=initial_profile.name if is_editing else "",
-        key=f"{prefix}_name",
-    )
-    description = st.text_input(
-        "Dados/descrição",
-        value=initial_profile.description,
-        key=f"{prefix}_description",
-    )
-    instructions = st.text_area(
-        "Instrução do prompt",
-        value=initial_profile.instructions,
-        height=240,
-        key=f"{prefix}_instructions",
-    )
-    model = st.selectbox(
-        "Modelo",
-        ["DeepSeek"],
-        index=0,
-        key=f"{prefix}_model",
-    )
-    model_version = (
-        initial_profile.model_version
-        if initial_profile.model_version in MODEL_VERSIONS
-        else MODEL_VERSIONS[0]
-    )
-    model_version = st.selectbox(
-        "Versão do modelo",
-        MODEL_VERSIONS,
-        index=MODEL_VERSIONS.index(model_version),
-        key=f"{prefix}_model_version",
-    )
-    thinking_enabled = st.toggle(
-        "Ativar thinking",
-        value=initial_profile.thinking_enabled,
-        help="Com thinking ligado, o DeepSeek ignora a temperatura.",
-        key=f"{prefix}_thinking",
-    )
-    temperature = st.slider(
-        "Temperatura",
-        min_value=0.0,
-        max_value=2.0,
-        value=initial_profile.temperature,
-        step=0.1,
-        disabled=thinking_enabled,
-        key=f"{prefix}_temperature",
-    )
-    reference_count = st.number_input(
-        "Quantidade de referências",
-        min_value=0,
-        value=initial_profile.reference_count,
-        step=1,
-        help="As referências são geradas pelo modelo e não são verificadas por busca externa.",
-        key=f"{prefix}_references",
-    )
-    max_tokens = st.number_input(
-        "Tokens máximos por resposta",
-        min_value=1,
-        max_value=MAX_OUTPUT_TOKENS,
-        value=initial_profile.max_tokens,
-        step=256,
-        key=f"{prefix}_max_tokens",
-    )
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str) -> str:
+        return value.strip()
 
-    save_column, cancel_column = st.columns(2)
-    with save_column:
-        save_clicked = st.button(
-            "Salvar",
-            type="primary",
-            use_container_width=True,
-            key=f"{prefix}_save",
-        )
-    with cancel_column:
-        cancel_clicked = st.button(
-            "Cancelar",
-            use_container_width=True,
-            key=f"{prefix}_cancel",
+    @field_validator("model_version")
+    @classmethod
+    def validate_model_version(cls, value: str) -> str:
+        if value not in MODEL_VERSIONS:
+            raise ValueError("Versão de modelo não suportada.")
+        return value
+
+    def to_profile(self, profile_id: str | None = None) -> PromptProfile:
+        return PromptProfile(
+            name=self.name,
+            description=self.description,
+            instructions=self.instructions,
+            model=self.model,
+            model_version=self.model_version,
+            temperature=self.temperature,
+            thinking_enabled=self.thinking_enabled,
+            reference_count=self.reference_count,
+            max_tokens=self.max_tokens,
+            profile_id=profile_id,
         )
 
-    if cancel_clicked:
-        st.session_state.show_prompt_dialog = False
-        st.rerun()
 
-    if save_clicked:
-        cleaned_name = name.strip()
-        if not cleaned_name or not instructions.strip():
-            st.error("Informe o nome e a instrução do prompt.")
-            return
-        if cleaned_name.casefold() == DEFAULT_PROMPT_PROFILE.name.casefold():
-            st.error("Esse nome é reservado para o prompt padrão.")
-            return
-        editing_name = st.session_state.editing_prompt_name
-        if any(
-            profile.name.casefold() == cleaned_name.casefold()
-            and profile.name.casefold() != (editing_name or "").casefold()
-            for profile in st.session_state.prompt_profiles
-        ):
-            st.error("Já existe um prompt com esse nome.")
-            return
-
-        profile = PromptProfile(
-            name=cleaned_name,
-            description=description.strip(),
-            instructions=instructions.strip(),
-            model=model,
-            model_version=model_version,
-            temperature=temperature,
-            thinking_enabled=thinking_enabled,
-            reference_count=reference_count,
-            max_tokens=max_tokens,
-            profile_id=initial_profile.profile_id if is_editing else None,
-        )
-        profiles = list(st.session_state.prompt_profiles)
-        if is_editing:
-            profile_index = next(
-                (
-                    index
-                    for index, saved_profile in enumerate(profiles)
-                    if saved_profile.name == editing_name
-                ),
-                None,
-            )
-            if profile_index is None:
-                st.error("O prompt que você tentou editar não foi encontrado.")
-                return
-
-        try:
-            profile = save_prompt_profile(
-                profile,
-                previous_name=editing_name if is_editing else None,
-            )
-        except DuplicatePromptNameError:
-            st.error("Já existe um prompt com esse nome.")
-            return
-        except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
-            logging.exception("Falha ao salvar perfil de prompt.")
-            st.error(
-                "Não foi possível salvar o prompt. Verifique a configuração "
-                "do armazenamento e tente novamente."
-            )
-            return
-
-        if is_editing:
-            profiles[profile_index] = profile
-        else:
-            profiles.append(profile)
-        st.session_state.prompt_profiles = profiles
-        st.session_state.active_prompt_name = profile.name
-        st.session_state.prompt_saved = (
-            "Prompt atualizado e ativado."
-            if is_editing
-            else "Prompt salvo e ativado."
-        )
-        st.session_state.show_prompt_dialog = False
-        st.rerun()
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8_000)
 
 
-st.title("🤖 Tutor de IA & Machine Learning")
-st.caption("Tire dúvidas e aprenda IA passo a passo.")
+class ChatInput(BaseModel):
+    message: str = Field(min_length=1, max_length=8_000)
+    prompt_name: str = Field(min_length=1, max_length=80)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
 
-if "prompt_profiles" not in st.session_state:
+    @field_validator("message")
+    @classmethod
+    def require_nonblank_message(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A mensagem não pode ficar vazia.")
+        return value.strip()
+
+
+@lru_cache(maxsize=1)
+def _get_client() -> OpenAI:
     try:
-        st.session_state.prompt_profiles = load_prompt_profiles()
-    except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
-        logging.exception("Falha ao carregar perfis de prompt.")
-        st.error(
-            "Não foi possível carregar os prompts. Verifique a configuração "
-            "do armazenamento e a conexão com o banco de dados."
-        )
-        st.stop()
-if "active_prompt_name" not in st.session_state:
-    st.session_state.active_prompt_name = DEFAULT_PROMPT_PROFILE.name
-if "prompt_form_id" not in st.session_state:
-    st.session_state.prompt_form_id = 0
-if "show_prompt_dialog" not in st.session_state:
-    st.session_state.show_prompt_dialog = False
-if "prompt_dialog_mode" not in st.session_state:
-    st.session_state.prompt_dialog_mode = "add"
-if "prompt_dialog_profile" not in st.session_state:
-    st.session_state.prompt_dialog_profile = DEFAULT_PROMPT_PROFILE
-if "editing_prompt_name" not in st.session_state:
-    st.session_state.editing_prompt_name = None
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
-prompt_profiles = st.session_state.prompt_profiles
-prompt_names = [DEFAULT_PROMPT_PROFILE.name] + [
-    profile.name for profile in prompt_profiles
-]
-if st.session_state.active_prompt_name not in prompt_names:
-    st.session_state.active_prompt_name = DEFAULT_PROMPT_PROFILE.name
-if st.session_state.get("playground_prompt_name") not in prompt_names:
-    st.session_state.playground_prompt_name = st.session_state.active_prompt_name
-active_profile = next(
-    (
-        profile
-        for profile in prompt_profiles
-        if profile.name == st.session_state.active_prompt_name
-    ),
-    DEFAULT_PROMPT_PROFILE,
-)
-
-with st.sidebar:
-    st.header("Seu chat")
-    st.write(
-        "Converse sobre conceitos, técnicas e aplicações de IA e Machine Learning."
-    )
-    if st.button("Atualizar prompts compartilhados", use_container_width=True):
-        try:
-            st.session_state.prompt_profiles = load_prompt_profiles()
-        except (PromptStorageError, OSError, PyMongoError, ValueError, TypeError):
-            logging.exception("Falha ao atualizar perfis de prompt.")
-            st.error("Não foi possível atualizar a lista de prompts.")
-        else:
-            st.rerun()
-    if st.button("Limpar conversa", use_container_width=True):
-        st.session_state.messages = []
-    st.caption(f"Prompt ativo: {active_profile.name}")
-
-chat_tab, config_tab, playground_tab = st.tabs(
-    ["Chat", "Configuração do prompt", "Playground"]
-)
-
-with chat_tab:
-    if not st.session_state.messages:
-        st.info("Comece com uma pergunta, por exemplo: **O que é overfitting?**")
-
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-
-    try:
-        client = create_client()
+        return create_client()
     except SystemExit as error:
-        st.error(str(error))
-        st.stop()
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
-    if question := st.chat_input("Escreva sua pergunta sobre IA..."):
-        history = [
-            ("Aluno" if message["role"] == "user" else "Tutor", message["content"])
-            for message in st.session_state.messages[-12:]
-        ]
-        st.session_state.messages.append({"role": "user", "content": question})
 
-        with st.chat_message("user"):
-            st.markdown(question)
+def _get_profiles() -> list[PromptProfile]:
+    try:
+        return load_prompt_profiles()
+    except PromptStorageError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (PyMongoError, OSError, ValueError, TypeError) as error:
+        logger.exception("Falha ao carregar perfis de prompt.")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível carregar os prompts.",
+        ) from error
 
-        with st.chat_message("assistant"):
-            try:
-                with st.spinner("Preparando uma explicação..."):
-                    answer = generate_answer(
-                        client,
-                        question,
-                        history,
-                        active_profile,
-                    )
-            except SystemExit as error:
-                st.error(str(error))
-                st.stop()
 
-            if answer is None:
-                st.error(
-                    "Não foi possível gerar uma resposta. Tente novamente em instantes."
-                )
-            else:
-                st.markdown(answer)
-                st.session_state.messages.append(
-                    {"role": "assistant", "content": answer}
-                )
+def _get_profile(name: str) -> PromptProfile:
+    if name == DEFAULT_PROMPT_PROFILE.name:
+        return DEFAULT_PROMPT_PROFILE
 
-with config_tab:
-    st.subheader("Prompts salvos")
-    st.caption("Os prompts são compartilhados com os demais visitantes do app.")
-    selected_name = st.selectbox(
-        "Prompt ativo",
-        prompt_names,
-        key="active_prompt_name",
+    profile = next(
+        (profile for profile in _get_profiles() if profile.name == name),
+        None,
     )
-    active_profile = next(
-        (
-            profile
-            for profile in prompt_profiles
-            if profile.name == selected_name
-        ),
-        DEFAULT_PROMPT_PROFILE,
-    )
-    st.caption(active_profile.description or "Sem descrição.")
-    st.write(f"**Modelo:** {active_profile.model}")
-    st.write(f"**Versão:** {active_profile.model_version}")
-    st.write(f"**Thinking:** {'Ativado' if active_profile.thinking_enabled else 'Desativado'}")
-    st.write(f"**Temperatura:** {active_profile.temperature}")
-    st.write(f"**Referências:** {active_profile.reference_count}")
-    st.write(f"**Tokens máximos:** {active_profile.max_tokens}")
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Prompt não encontrado.")
+    return profile
 
-    if saved_message := st.session_state.get("prompt_saved"):
-        st.success(saved_message)
-        del st.session_state.prompt_saved
 
-    add_column, edit_column = st.columns(2)
-    with add_column:
-        if st.button("Adicionar novo prompt", type="primary"):
-            open_prompt_dialog("add", DEFAULT_PROMPT_PROFILE)
-    with edit_column:
-        if st.button(
-            "Editar prompt ativo",
-            disabled=selected_name == DEFAULT_PROMPT_PROFILE.name,
-        ):
-            open_prompt_dialog("edit", active_profile)
+def _save_profile(
+    profile: PromptProfile,
+    previous_name: str | None = None,
+) -> PromptProfile:
+    try:
+        return save_prompt_profile(profile, previous_name=previous_name)
+    except DuplicatePromptNameError as error:
+        raise HTTPException(
+            status_code=409,
+            detail="Já existe um prompt com esse nome.",
+        ) from error
+    except PromptStorageError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (PyMongoError, OSError, ValueError, TypeError) as error:
+        logger.exception("Falha ao salvar perfil de prompt.")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível salvar o prompt.",
+        ) from error
 
-with playground_tab:
-    st.subheader("Teste seus prompts")
-    prompt_column, message_column = st.columns(2)
-    with prompt_column:
-        selected_playground_name = st.selectbox(
-            "Selecionar prompt",
-            prompt_names,
-            key="playground_prompt_name",
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    return HTML_PAGE
+
+
+@app.get("/api/prompts")
+def list_prompts() -> list[dict]:
+    return [
+        asdict(DEFAULT_PROMPT_PROFILE),
+        *(asdict(profile) for profile in _get_profiles()),
+    ]
+
+
+@app.post("/api/prompts", status_code=201)
+def create_prompt(payload: PromptInput) -> dict:
+    if payload.name.casefold() == DEFAULT_PROMPT_PROFILE.name.casefold():
+        raise HTTPException(
+            status_code=422,
+            detail="Esse nome é reservado para o prompt padrão.",
         )
-    with message_column:
-        test_message = st.text_input("Digite uma mensagem", key="playground_message")
+    profile = _save_profile(payload.to_profile())
+    return asdict(profile)
 
-    if st.button("Executar teste", type="primary"):
-        st.session_state.playground_result = None
-        if not test_message.strip():
-            st.error("Digite uma mensagem para testar o prompt.")
-        else:
-            playground_profile = next(
-                (
-                    profile
-                    for profile in prompt_profiles
-                    if profile.name == selected_playground_name
-                ),
-                DEFAULT_PROMPT_PROFILE,
-            )
-            try:
-                with st.spinner("Executando o teste..."):
-                    answer = generate_answer(
-                        client,
-                        test_message.strip(),
-                        profile=playground_profile,
-                    )
-            except SystemExit as error:
-                st.error(str(error))
-                st.stop()
 
-            if answer is None:
-                st.error("O modelo não retornou uma resposta.")
-            else:
-                st.session_state.playground_result = {
-                    "prompt_name": playground_profile.name,
-                    "message": test_message.strip(),
-                    "answer": answer,
-                }
+@app.put("/api/prompts")
+def update_prompt(
+    payload: PromptInput,
+    previous_name: str = Query(min_length=1, max_length=80),
+) -> dict:
+    if payload.name.casefold() == DEFAULT_PROMPT_PROFILE.name.casefold():
+        raise HTTPException(
+            status_code=422,
+            detail="Esse nome é reservado para o prompt padrão.",
+        )
 
-    if result := st.session_state.get("playground_result"):
-        st.markdown(f"**Prompt:** {result['prompt_name']}")
-        st.markdown(f"**Mensagem:** {result['message']}")
-        st.markdown("**Resposta:**")
-        st.markdown(result["answer"])
+    existing = next(
+        (profile for profile in _get_profiles() if profile.name == previous_name),
+        None,
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Prompt não encontrado.")
 
-if st.session_state.show_prompt_dialog:
-    prompt_dialog()
+    profile = _save_profile(
+        payload.to_profile(profile_id=existing.profile_id),
+        previous_name=previous_name,
+    )
+    return asdict(profile)
+
+
+@app.post("/api/chat")
+def chat(payload: ChatInput) -> dict[str, str]:
+    profile = _get_profile(payload.prompt_name)
+    history = [
+        ("Aluno" if turn.role == "user" else "Tutor", turn.content)
+        for turn in payload.history
+    ]
+    try:
+        answer = generate_answer(
+            _get_client(),
+            payload.message,
+            history,
+            profile,
+        )
+    except HTTPException:
+        raise
+    except SystemExit as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except OpenAIError as error:
+        logger.exception("Falha ao consultar o modelo.")
+        raise HTTPException(
+            status_code=502,
+            detail="Falha ao consultar o modelo. Tente novamente.",
+        ) from error
+
+    if answer is None:
+        raise HTTPException(
+            status_code=502,
+            detail="O modelo não retornou uma resposta.",
+        )
+    return {"answer": answer}
+
+
+@app.post("/api/playground")
+def playground(payload: ChatInput) -> dict[str, str]:
+    return chat(payload.model_copy(update={"history": []}))

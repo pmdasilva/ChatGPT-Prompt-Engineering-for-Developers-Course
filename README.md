@@ -1,10 +1,12 @@
 # ChatGPT Prompt Engineering for Developers
 
-Chatbot com interface web que usa a API DeepSeek para ensinar temas de IA e Machine Learning. Os perfis de prompt podem ser salvos localmente ou em MongoDB Atlas. Os exemplos do módulo `modulo-pratica/` continuam usando a API Gemini.
+Chatbot web em FastAPI que usa a API DeepSeek para ensinar temas de IA e Machine Learning. Os perfis de prompt podem ser salvos localmente ou em MongoDB. O projeto também mantém a interface Streamlit em `streamlit_app.py`. Os exemplos do módulo `modulo-pratica/` continuam usando a API Gemini.
 
 ## Estrutura do projeto
 
-- `app.py`: interface web com chat, configuração de prompts e playground.
+- `app.py`: aplicação FastAPI e endpoints de chat, prompts e playground.
+- `web_ui.py`: interface HTML servida pela aplicação FastAPI.
+- `streamlit_app.py`: interface Streamlit alternativa.
 - `chatbot.py`: integração DeepSeek e modo de terminal.
 - `prompt_storage.py`: persistência local ou MongoDB dos perfis de prompt.
 - `modulo-pratica/`: exercícios e exemplos independentes do curso.
@@ -43,21 +45,44 @@ Edite `.env` para definir `DEEPSEEK_API_KEY`. `DEEPSEEK_API_BASE` é opcional e,
 
 Digite um assunto para conversar. Digite `sair` para encerrar.
 
-## Interface web
+## Interface FastAPI
 
-Com o ambiente virtual preparado e a chave configurada no `.env`, execute:
+Com o ambiente virtual preparado e as variáveis configuradas no `.env`, execute:
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py
+.\.venv\Scripts\python.exe -m uvicorn app:app --reload
 ```
 
-O navegador abrirá a interface de chat. O histórico é mantido durante a sessão e as últimas mensagens são usadas como contexto para as respostas. A aba **Configuração do prompt** permite criar e editar perfis; por padrão, eles ficam em `prompt_profiles.json`, um arquivo local ignorado pelo Git. Na aba **Playground**, selecione um prompt e teste uma mensagem sem usar o histórico do chat.
+Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt e Playground. O histórico do chat fica no navegador durante a sessão; os perfis podem ser salvos localmente ou no MongoDB.
 
-### Persistência de prompts no MongoDB Atlas
+### Interface Streamlit alternativa
+
+Para executar a versão Streamlit:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
+```
+
+### Deploy na Vercel
+
+O arquivo raiz `app.py` exporta a aplicação FastAPI como `app`, que é o entrypoint Python esperado pela Vercel. O deploy pode usar a detecção automática do framework; não configure um comando de inicialização Streamlit nem defina `PORT`.
+
+Configure estas variáveis no painel da Vercel:
+
+```text
+DEEPSEEK_API_KEY=<sua-chave-da-DeepSeek>
+PROMPT_STORAGE=mongodb
+MONGODB_URI=<uri-de-conexao-publicamente-acessivel>
+MONGODB_DATABASE=chatbot
+```
+
+`DEEPSEEK_API_BASE` é opcional e usa `https://api.deepseek.com` por padrão. O `.env` local não é enviado ao Git; configure os valores como variáveis de ambiente da Vercel.
+
+### Persistência de prompts no MongoDB
 
 Para manter os prompts disponíveis após reinicializações e compartilhá-los entre instâncias do app:
 
-1. Crie um cluster e um usuário de banco no MongoDB Atlas, concedendo acesso `readWrite` ao banco usado pela aplicação.
+1. Crie um banco/usuário MongoDB com acesso `readWrite` ao banco usado pela aplicação.
 2. Configure as variáveis de ambiente no serviço de hospedagem (ou no `.env` local):
 
 ```text
@@ -66,7 +91,7 @@ MONGODB_URI=mongodb+srv://<usuario>:<senha>@<cluster>/
 MONGODB_DATABASE=chatbot
 ```
 
-`MONGODB_DATABASE` é opcional e usa `chatbot` por padrão. Nunca envie a URI real ao GitHub; configure-a como segredo no provedor de hospedagem. O Atlas também precisa permitir conexões de rede do ambiente onde o app está executando.
+`MONGODB_DATABASE` é opcional e usa `chatbot` por padrão. Nunca envie a URI real ao GitHub; configure-a como segredo no provedor de hospedagem. A URI precisa ser acessível a partir da Vercel. Endereços internos como `*.railway.internal` não são acessíveis fora da rede privada do Railway; use uma URI pública do provedor ou MongoDB Atlas.
 
 Os prompts salvos no MongoDB são compartilhados: qualquer visitante pode consultá-los, criar novos e editar os existentes. Sem autenticação, não há controle de acesso por usuário. Para desenvolvimento sem MongoDB, mantenha `PROMPT_STORAGE=local`.
 
