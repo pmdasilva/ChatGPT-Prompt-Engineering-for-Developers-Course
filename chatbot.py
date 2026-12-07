@@ -1,15 +1,15 @@
 import os
-import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
-from google import genai
-from google.genai.errors import ServerError
+from openai import AuthenticationError, OpenAI
 from rich.console import Console
 from rich.markdown import Markdown
 
-MODEL = "gemini-4-hydrogen"
-MAX_ATTEMPTS = 4
+MODEL = "deepseek-flash"
+MODEL_VERSIONS = ("deepseek-flash", "deepseek-v4-pro")
+MAX_OUTPUT_TOKENS = 65_536
 
 SYSTEM_PROMPT = """
 # ROLE
@@ -135,46 +135,104 @@ Random Forest pode ser uma ótima escolha para prototipação rápida enquanto X
 """
 
 
-def create_client() -> genai.Client:
+@dataclass(frozen=True)
+class PromptProfile:
+    name: str
+    description: str
+    instructions: str
+    model: str
+    model_version: str
+    temperature: float
+    thinking_enabled: bool
+    reference_count: int
+    max_tokens: int
+
+
+DEFAULT_PROMPT_PROFILE = PromptProfile(
+    name="Padrão",
+    description="Tutor de IA e Machine Learning",
+    instructions=SYSTEM_PROMPT,
+    model="DeepSeek",
+    model_version=MODEL,
+    temperature=0.7,
+    thinking_enabled=True,
+    reference_count=0,
+    max_tokens=1024,
+)
+
+
+def create_client() -> OpenAI:
     env_file = Path(__file__).resolve().with_name(".env")
     load_dotenv(env_file)
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = os.getenv("DEEPSEEK_API_KEY")
     if not api_key:
         raise SystemExit(
-            "GEMINI_API_KEY não encontrada. Crie um arquivo .env "
-            "a partir de .env.example e preencha sua chave."
+            "DEEPSEEK_API_KEY não encontrada. Configure essa variável "
+            "no arquivo .env da raiz do projeto."
         )
 
-    return genai.Client(api_key=api_key)
+    base_url = os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com")
+    return OpenAI(api_key=api_key, base_url=base_url)
 
 
-def generate_answer(client: genai.Client, topic: str) -> str | None:
-    prompt = f"{SYSTEM_PROMPT}\n\nTema: {topic}\nNível: Iniciante"
+def generate_answer(
+    client: OpenAI,
+    topic: str,
+    history: list[tuple[str, str]] | None = None,
+    profile: PromptProfile | None = None,
+) -> str | None:
+    selected_profile = profile or DEFAULT_PROMPT_PROFILE
+    instructions = selected_profile.instructions
+    if selected_profile.reference_count:
+        instructions += (
+            "\n\nInclua até "
+            f"{selected_profile.reference_count} referências relevantes. "
+            "Não invente títulos, autores ou URLs; informe quando não puder "
+            "confirmar uma referência."
+        )
 
-    for attempt in range(MAX_ATTEMPTS):
-        try:
-            response = client.models.generate_content(
-                model=MODEL,
-                contents=prompt,
+    messages = [{"role": "system", "content": instructions}]
+    for speaker, message in history or []:
+        role = "user" if speaker == "Aluno" else "assistant"
+        messages.append({"role": role, "content": message})
+    messages.append(
+        {
+            "role": "user",
+            "content": f"Pergunta atual do aluno: {topic}\nNível: Iniciante",
+        }
+    )
+
+    try:
+        if selected_profile.thinking_enabled:
+            response = client.chat.completions.create(
+                model=selected_profile.model_version,
+                messages=messages,
+                stream=False,
+                max_tokens=selected_profile.max_tokens,
+                reasoning_effort="high",
+                extra_body={"thinking": {"type": "enabled"}},
             )
-            if response.text is None:
-                print("O serviço retornou uma resposta sem texto.")
-                return None
-            return response.text
-        except ServerError:
-            if attempt == MAX_ATTEMPTS - 1:
-                print("O serviço continua indisponível. Tente novamente mais tarde.")
-                return None
-
-            wait_seconds = 2 ** (attempt + 1)
-            print(
-                "Serviço temporariamente indisponível. "
-                f"Tentando novamente em {wait_seconds}s..."
+        else:
+            response = client.chat.completions.create(
+                model=selected_profile.model_version,
+                messages=messages,
+                stream=False,
+                max_tokens=selected_profile.max_tokens,
+                reasoning_effort="none",
+                extra_body={"thinking": {"type": "disabled"}},
+                temperature=selected_profile.temperature,
             )
-            time.sleep(wait_seconds)
+    except AuthenticationError as error:
+        raise SystemExit(
+            "A DeepSeek rejeitou DEEPSEEK_API_KEY. Verifique se a chave é válida "
+            "e se está configurada no arquivo .env."
+        ) from error
 
-    return None
+    if not response.choices or not response.choices[0].message.content:
+        print("O serviço retornou uma resposta sem texto.")
+        return None
+    return response.choices[0].message.content
 
 
 def main() -> None:
