@@ -1,6 +1,10 @@
+import json
 import os
+import time
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from openai import AuthenticationError, OpenAI
@@ -181,12 +185,61 @@ def create_client() -> OpenAI:
     return OpenAI(api_key=api_key, base_url=base_url)
 
 
-def generate_answer(
+@dataclass(frozen=True)
+class AnswerMetrics:
+    response_time: float
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    characters: int
+    estimated_cost_min_usd: float | None = None
+    estimated_cost_max_usd: float | None = None
+
+
+@dataclass(frozen=True)
+class AnswerResult:
+    answer: str
+    metrics: AnswerMetrics
+
+
+def estimate_cost_range(model: str, usage: object, base_url: str) -> tuple[float, float] | None:
+    url = urlsplit(base_url)
+    if url.scheme != "https" or url.netloc.lower() != "api.deepseek.com":
+        return None
+
+    prompt_tokens = getattr(usage, "prompt_tokens", None)
+    completion_tokens = getattr(usage, "completion_tokens", None)
+    cache_hit = getattr(usage, "prompt_cache_hit_tokens", None)
+    cache_miss = getattr(usage, "prompt_cache_miss_tokens", None)
+    counts = (prompt_tokens, completion_tokens, cache_hit, cache_miss)
+    if any(type(count) is not int or count < 0 for count in counts):
+        return None
+    if cache_hit + cache_miss != prompt_tokens:
+        return None
+
+    try:
+        with Path(__file__).with_name("deepseek_pricing.json").open(encoding="utf-8") as file:
+            pricing = json.load(file)
+        rates = pricing["prices_per_million_tokens"][model]
+        maximum = (
+            cache_hit * Decimal(rates["cache_hit"])
+            + cache_miss * Decimal(rates["cache_miss"])
+            + completion_tokens * Decimal(rates["completion"])
+        ) / Decimal(1_000_000)
+        minimum = maximum * Decimal(pricing["off_peak_multiplier"])
+        if not maximum.is_finite() or not minimum.is_finite() or not 0 <= minimum <= maximum:
+            return None
+        return float(minimum), float(maximum)
+    except (OSError, ValueError, TypeError, KeyError, InvalidOperation):
+        return None
+
+
+def generate_answer_with_metrics(
     client: OpenAI,
     topic: str,
     history: list[tuple[str, str]] | None = None,
     profile: PromptProfile | None = None,
-) -> str | None:
+) -> AnswerResult | None:
     selected_profile = profile or DEFAULT_PROMPT_PROFILE
     instructions = selected_profile.instructions
     if selected_profile.reference_count:
@@ -208,6 +261,7 @@ def generate_answer(
         }
     )
 
+    start = time.perf_counter()
     try:
         if selected_profile.thinking_enabled:
             response = client.chat.completions.create(
@@ -234,10 +288,35 @@ def generate_answer(
             "e se está configurada no arquivo .env."
         ) from error
 
+    response_time = time.perf_counter() - start
     if not response.choices or not response.choices[0].message.content:
         print("O serviço retornou uma resposta sem texto.")
         return None
-    return response.choices[0].message.content
+    answer = response.choices[0].message.content
+    usage = response.usage
+    cost_range = estimate_cost_range(selected_profile.model_version, usage, str(client.base_url))
+    return AnswerResult(
+        answer=answer,
+        metrics=AnswerMetrics(
+            response_time=response_time,
+            prompt_tokens=usage.prompt_tokens if usage else None,
+            completion_tokens=usage.completion_tokens if usage else None,
+            total_tokens=usage.total_tokens if usage else None,
+            characters=len(answer),
+            estimated_cost_min_usd=cost_range[0] if cost_range else None,
+            estimated_cost_max_usd=cost_range[1] if cost_range else None,
+        ),
+    )
+
+
+def generate_answer(
+    client: OpenAI,
+    topic: str,
+    history: list[tuple[str, str]] | None = None,
+    profile: PromptProfile | None = None,
+) -> str | None:
+    result = generate_answer_with_metrics(client, topic, history, profile)
+    return result.answer if result else None
 
 
 def main() -> None:

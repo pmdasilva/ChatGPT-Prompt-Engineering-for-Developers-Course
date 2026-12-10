@@ -16,6 +16,7 @@ from chatbot import (
     PromptProfile,
     create_client,
     generate_answer,
+    generate_answer_with_metrics,
     load_environment,
 )
 from prompt_storage import (
@@ -233,5 +234,24 @@ def chat(payload: ChatInput) -> dict[str, str]:
 
 
 @app.post("/api/playground")
-def playground(payload: ChatInput) -> dict[str, str]:
-    return chat(payload.model_copy(update={"history": []}))
+def playground(payload: ChatInput) -> dict:
+    profile = _get_profile(payload.prompt_name)
+    try:
+        result = generate_answer_with_metrics(_get_client(), payload.message, [], profile)
+    except HTTPException:
+        raise
+    except SystemExit as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except OpenAIError as error:
+        logger.exception("Falha ao consultar o modelo.")
+        raise HTTPException(
+            status_code=502,
+            detail="Falha ao consultar o modelo. Tente novamente.",
+        ) from error
+
+    if result is None:
+        raise HTTPException(
+            status_code=502,
+            detail="O modelo não retornou uma resposta.",
+        )
+    return {"answer": result.answer, "metrics": asdict(result.metrics)}

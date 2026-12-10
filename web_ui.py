@@ -270,6 +270,26 @@ HTML_PAGE = r"""<!doctype html>
     overflow-wrap: anywhere;
     line-height: 1.6;
     }
+    .playground-metrics {
+      margin-top: 24px;
+      padding: 20px;
+      border-top: 3px solid #33796d;
+      background: #edf4f2;
+    }
+    .playground-metrics[hidden] { display: none; }
+    .playground-metrics h3 { margin: 0 0 4px; font-size: 1.05rem; }
+    .playground-metrics p { margin: 0; color: #485e5b; font-size: .85rem; line-height: 1.5; }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 18px 24px;
+      margin: 20px 0 0;
+    }
+    .metrics-grid div { min-width: 0; }
+    .metrics-grid dt { color: #485e5b; font-size: .82rem; font-weight: 600; }
+    .metrics-grid dd { margin: 6px 0 0; color: var(--navy); font-size: 1.1rem; font-weight: 750; overflow-wrap: anywhere; }
+    .metrics-grid .metric-cost { grid-column: span 2; }
+    .metrics-grid .metric-cost dd { color: #176557; }
     @media (max-height: 700px) and (min-width: 681px) {
     header { padding-top: 14px; padding-bottom: 14px; }
     .app-layout { min-height: calc(100vh - 70px); }
@@ -311,6 +331,7 @@ HTML_PAGE = r"""<!doctype html>
     nav button { font-size: .78rem; }
     .chat-form { flex-direction: column; }
     .chat-form button { width: 100%; }
+    .metrics-grid { grid-template-columns: 1fr 1fr; gap: 18px 12px; }
     }
   </style>
 </head>
@@ -444,6 +465,18 @@ HTML_PAGE = r"""<!doctype html>
         </div>
       <h3>Resposta</h3>
       <div id="playground-result" class="result"></div>
+      <section id="playground-metrics" class="playground-metrics" hidden aria-labelledby="metrics-title">
+        <h3 id="metrics-title">Métricas da execução</h3>
+        <p>O custo estimado usa a tarifa de pico da DeepSeek.</p>
+        <dl class="metrics-grid">
+          <div class="metric-cost"><dt>Custo estimado</dt><dd id="metric-cost"></dd></div>
+          <div><dt>Tempo de resposta</dt><dd id="metric-response-time"></dd></div>
+          <div><dt>Total de tokens</dt><dd id="metric-total-tokens"></dd></div>
+          <div><dt>Tokens de entrada</dt><dd id="metric-prompt-tokens"></dd></div>
+          <div><dt>Tokens de saída</dt><dd id="metric-completion-tokens"></dd></div>
+          <div><dt>Caracteres da resposta</dt><dd id="metric-characters"></dd></div>
+        </dl>
+      </section>
     </section>
     </main>
   </div>
@@ -813,6 +846,7 @@ HTML_PAGE = r"""<!doctype html>
       const button = $("#run-playground");
       button.disabled = true;
       $("#playground-result").textContent = "";
+      $("#playground-metrics").hidden = true;
       try {
         const response = await request("/api/playground", {
           method: "POST",
@@ -824,6 +858,20 @@ HTML_PAGE = r"""<!doctype html>
         });
         $("#playground-result").replaceChildren();
         renderMarkdown($("#playground-result"), response.answer);
+        const metrics = response.metrics;
+        const formatTokens = (value) => value == null ? "Indisponível" : value.toLocaleString("pt-BR");
+        $("#metric-prompt-tokens").textContent = formatTokens(metrics.prompt_tokens);
+        $("#metric-completion-tokens").textContent = formatTokens(metrics.completion_tokens);
+        $("#metric-total-tokens").textContent = formatTokens(metrics.total_tokens);
+        $("#metric-characters").textContent = metrics.characters.toLocaleString("pt-BR");
+        $("#metric-response-time").textContent = `${metrics.response_time.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
+        const cost = metrics.estimated_cost_max_usd;
+        $("#metric-cost").textContent = cost == null
+          ? "Indisponível"
+          : cost > 0 && cost < 0.01
+            ? "< US$ 0,01"
+            : `US$ ${cost.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        $("#playground-metrics").hidden = false;
         showNotice("");
       } catch (error) {
         showNotice(error.message, true);
