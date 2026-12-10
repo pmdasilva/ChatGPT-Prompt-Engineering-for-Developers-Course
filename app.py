@@ -3,12 +3,13 @@ from dataclasses import asdict
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import PyMongoError
 
+import chat_storage
 from chatbot import (
     DEFAULT_PROMPT_PROFILE,
     MAX_OUTPUT_TOKENS,
@@ -31,6 +32,14 @@ load_environment()
 
 app = FastAPI(title="Tutor de IA & Machine Learning")
 logger = logging.getLogger(__name__)
+
+
+@app.middleware("http")
+async def protect_history_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/conversations"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class PromptInput(BaseModel):
@@ -94,6 +103,61 @@ class ChatInput(BaseModel):
         if not value.strip():
             raise ValueError("A mensagem não pode ficar vazia.")
         return value.strip()
+
+
+class ChatExchange(BaseModel):
+    message: str = Field(min_length=1, max_length=8_000)
+    answer: str = Field(min_length=1, max_length=1_000_000)
+
+
+class NewChatExchange(ChatExchange):
+    prompt_name: str = Field(min_length=1, max_length=80)
+
+
+def _history_call(function, *args):
+    try:
+        return function(*args)
+    except (chat_storage.ChatStorageError, PyMongoError, OSError, ValueError):
+        logger.exception("Falha ao acessar histórico de conversas.")
+        raise HTTPException(status_code=503, detail="Não foi possível acessar o histórico.")
+
+
+@app.get("/api/conversations")
+def conversations() -> list[dict]:
+    return _history_call(chat_storage.list_conversations)
+
+
+@app.get("/api/conversations/{conversation_id}")
+def conversation(conversation_id: str) -> dict:
+    result = _history_call(chat_storage.get_conversation, conversation_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    return result
+
+
+@app.post("/api/conversations", status_code=201)
+def create_conversation(payload: NewChatExchange) -> dict:
+    result = _history_call(
+        chat_storage.create_conversation, payload.message, payload.answer, payload.prompt_name
+    )
+    return {"id": result["_id"]}
+
+
+@app.post("/api/conversations/{conversation_id}/exchanges")
+def add_exchange(conversation_id: str, payload: NewChatExchange) -> dict:
+    saved = _history_call(
+        chat_storage.append_exchange, conversation_id, payload.message, payload.answer, payload.prompt_name
+    )
+    if not saved:
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    return {"ok": True}
+
+
+@app.delete("/api/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str) -> dict:
+    if not _history_call(chat_storage.delete_conversation, conversation_id):
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    return {"ok": True}
 
 
 @lru_cache(maxsize=1)

@@ -53,11 +53,19 @@ Com o ambiente virtual preparado e as variáveis configuradas no `.env`, execute
 .\.venv\Scripts\python.exe -m uvicorn app:app --reload
 ```
 
-Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt e Playground. O histórico do chat fica no navegador durante a sessão; os perfis podem ser salvos localmente ou no MongoDB.
+Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt e Playground. O histórico compartilhado do chat pode ser salvo no MongoDB; os perfis de prompt podem ser salvos localmente ou no MongoDB.
 
 No Playground, cada resposta exibe tempo, caracteres, tokens e um custo estimado em dólares. A estimativa usa a tarifa de pico da DeepSeek, independentemente do horário ou de feriados, e valores positivos inferiores a US$ 0,01 aparecem como `< US$ 0,01`. O cálculo considera os tokens com e sem cache informados pela API; se eles não estiverem disponíveis, ou se outro provedor for usado, o custo aparece como indisponível. A cobrança real pode ser diferente.
 
 As tarifas por modelo ficam em `deepseek_pricing.json`, com a fonte e a data de consulta. Confira periodicamente a [tabela oficial](https://api-docs.deepseek.com/quick_start/pricing), pois os preços podem mudar.
+
+### Histórico compartilhado do chat
+
+Configure `MONGODB_URI` e, opcionalmente, `MONGODB_DATABASE` no `.env` ou nos segredos da hospedagem. O histórico do chat usa MongoDB independentemente de `PROMPT_STORAGE`; sem acesso ao banco, o chat continua funcionando, mas as respostas não são salvas.
+
+O histórico guarda perguntas, respostas e o prompt usado, mostra até 30 conversas recentes e permite reabrir ou excluir conversas. O Playground não é salvo. **Não há login: qualquer visitante pode consultar, adicionar e excluir conversas. Não use dados sensíveis.**
+
+As conversas ficam armazenadas como texto no MongoDB. Restrinja o acesso ao banco e use uma conexão segura. A exclusão remove a conversa do banco ativo; backups podem ter retenção própria. Conversas anteriormente marcadas como privadas não são exibidas nem modificadas pelo histórico compartilhado.
 
 ### Interface Streamlit alternativa
 
