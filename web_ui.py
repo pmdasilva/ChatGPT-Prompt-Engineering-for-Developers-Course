@@ -198,6 +198,11 @@ HTML_PAGE = r"""<!doctype html>
     #chat-view[hidden] { display: none !important; }
     .chat-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
     .chat-prompt { width: min(440px, 60%); }
+    .history-warning { margin: 0 0 16px; padding: 10px 12px; border-left: 3px solid #aa6b14; background: #fff7e6; color: #70480f; font-size: .9rem; line-height: 1.5; }
+    .history-toolbar { display: flex; align-items: end; gap: 10px; margin-top: 12px; }
+    .history-toolbar label { margin-top: 0; }
+    .history-toolbar > div { flex: 1; min-width: 0; }
+    .history-toolbar button { min-height: 46px; }
     #messages {
     flex: 1;
     min-height: 45vh;
@@ -318,6 +323,8 @@ HTML_PAGE = r"""<!doctype html>
     .panel { min-height: calc(100vh - 205px); padding: 18px; border-radius: 13px; }
     .grid { grid-template-columns: 1fr; gap: 4px; }
     .chat-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
+    .history-toolbar { flex-wrap: wrap; }
+    .history-toolbar > div { flex-basis: 100%; }
     .chat-prompt { width: 100%; }
     .chat-toolbar .actions { margin-top: 0; }
     #messages { min-height: 30vh; max-height: 40vh; margin-top: 15px; padding: 12px 8px; }
@@ -363,15 +370,23 @@ HTML_PAGE = r"""<!doctype html>
     <div id="notice" role="status" aria-live="polite"></div>
 
     <section id="chat-view" class="view panel">
+      <p class="history-warning">Histórico compartilhado: qualquer visitante pode consultar e excluir estas conversas. Não envie dados sensíveis.</p>
       <div class="chat-toolbar">
         <div class="chat-prompt">
           <label for="active-prompt">Prompt ativo</label>
           <select id="active-prompt"></select>
         </div>
         <div class="actions">
-          <button id="clear-chat" class="secondary" type="button">Limpar conversa</button>
+          <button id="clear-chat" class="secondary" type="button">Nova conversa</button>
         </div>
         </div>
+      <div id="history-toolbar" class="history-toolbar">
+        <div>
+          <label for="conversation-select">Conversas recentes</label>
+          <select id="conversation-select"><option value="">Nova conversa</option></select>
+        </div>
+        <button id="delete-conversation" class="secondary" type="button" disabled>Excluir</button>
+      </div>
       <div id="messages" aria-live="polite">
         <div id="welcome-message" class="welcome-message">
           <div class="welcome-mark" aria-hidden="true">✦</div>
@@ -482,7 +497,7 @@ HTML_PAGE = r"""<!doctype html>
   </div>
   <script>
     const $ = (selector) => document.querySelector(selector);
-    const state = { prompts: [], activeName: "Padrão", editingName: null, history: [] };
+    const state = { prompts: [], activeName: "Padrão", editingName: null, history: [], conversationId: null };
     const notice = $("#notice");
 
     function showNotice(message, isError = false) {
@@ -500,6 +515,33 @@ HTML_PAGE = r"""<!doctype html>
         throw new Error(body.detail || `Falha na solicitação (${response.status}).`);
       }
       return body;
+    }
+
+    function resetConversation() {
+      state.history = [];
+      state.conversationId = null;
+      $("#messages").replaceChildren();
+      $("#conversation-select").value = "";
+      $("#delete-conversation").disabled = true;
+    }
+
+    async function refreshHistory() {
+      const conversations = await request("/api/conversations");
+      const select = $("#conversation-select");
+      select.replaceChildren(new Option("Nova conversa", ""));
+      for (const conversation of conversations) {
+        select.add(new Option(conversation.title, conversation._id));
+      }
+      select.value = state.conversationId || "";
+      $("#delete-conversation").disabled = !state.conversationId;
+    }
+
+    function setChatBusy(busy) {
+      $("#send-chat").disabled = busy;
+      $("#clear-chat").disabled = busy;
+      $("#conversation-select").disabled = busy;
+      $("#delete-conversation").disabled = busy || !state.conversationId;
+      $("#active-prompt").disabled = busy;
     }
 
     function updateSelect(select, selectedName) {
@@ -806,8 +848,7 @@ HTML_PAGE = r"""<!doctype html>
       const input = $("#chat-message");
       const message = input.value.trim();
       if (!message) return;
-      const button = $("#send-chat");
-      button.disabled = true;
+      setChatBusy(true);
       input.value = "";
       appendMessage("user", message);
       try {
@@ -822,19 +863,74 @@ HTML_PAGE = r"""<!doctype html>
         appendMessage("assistant", response.answer);
         state.history.push({ role: "user", content: message });
         state.history.push({ role: "assistant", content: response.answer });
-        showNotice("");
+        try {
+          const existing = state.conversationId;
+          const saved = await request(existing ? `/api/conversations/${encodeURIComponent(existing)}/exchanges` : "/api/conversations", {
+            method: "POST",
+            body: JSON.stringify({ message, answer: response.answer, prompt_name: state.activeName }),
+          });
+          if (!existing) state.conversationId = saved.id;
+          await refreshHistory();
+          showNotice("");
+        } catch (error) {
+          showNotice(`A resposta foi recebida, mas o histórico não pôde ser atualizado: ${error.message}`, true);
+        }
       } catch (error) {
         showNotice(error.message, true);
       } finally {
-        button.disabled = false;
+        setChatBusy(false);
         input.focus();
       }
     });
 
     $("#clear-chat").addEventListener("click", () => {
-      state.history = [];
-      $("#messages").replaceChildren();
+      resetConversation();
       showNotice("");
+    });
+
+    $("#conversation-select").addEventListener("change", async (event) => {
+      const selectedId = event.target.value;
+      if (!selectedId) {
+        resetConversation();
+        return;
+      }
+      setChatBusy(true);
+      try {
+        const conversation = await request(`/api/conversations/${encodeURIComponent(selectedId)}`);
+        state.conversationId = selectedId;
+        state.history = conversation.messages;
+        $("#messages").replaceChildren();
+        for (const turn of state.history) appendMessage(turn.role, turn.content);
+        if (state.prompts.some((profile) => profile.name === conversation.prompt_name)) {
+          state.activeName = conversation.prompt_name;
+          updateSelect($("#active-prompt"), state.activeName);
+          updateSelect($("#config-prompt"), state.activeName);
+          renderSummary();
+          showNotice("");
+        } else {
+          showNotice("O prompt desta conversa não está mais disponível.", true);
+        }
+      } catch (error) {
+        event.target.value = state.conversationId || "";
+        showNotice(error.message, true);
+      } finally {
+        setChatBusy(false);
+      }
+    });
+
+    $("#delete-conversation").addEventListener("click", async () => {
+      if (!state.conversationId || !window.confirm("Excluir esta conversa?")) return;
+      setChatBusy(true);
+      try {
+        await request(`/api/conversations/${encodeURIComponent(state.conversationId)}`, { method: "DELETE" });
+        resetConversation();
+        await refreshHistory();
+        showNotice("Conversa excluída.");
+      } catch (error) {
+        showNotice(error.message, true);
+      } finally {
+        setChatBusy(false);
+      }
     });
 
     $("#run-playground").addEventListener("click", async () => {
@@ -881,6 +977,7 @@ HTML_PAGE = r"""<!doctype html>
     });
 
     refreshPrompts().catch((error) => showNotice(error.message, true));
+    refreshHistory().catch((error) => showNotice(error.message, true));
   </script>
 </body>
 </html>

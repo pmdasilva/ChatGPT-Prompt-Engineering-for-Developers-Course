@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 import app as web
 from chatbot import (
@@ -31,6 +32,28 @@ def make_profile(name: str = "Tutor") -> PromptProfile:
 
 
 class FastAPIAppTests(unittest.TestCase):
+    def test_shared_history_endpoints(self):
+        client = TestClient(web.app)
+        payload = {"message": "Oi", "answer": "Olá", "prompt_name": "Padrão"}
+        with patch.object(web.chat_storage, "list_conversations", return_value=[]) as listing:
+            response = client.get("/api/conversations")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            listing.assert_called_once_with()
+        with patch.object(web.chat_storage, "create_conversation", return_value={"_id": "new"}) as create:
+            response = client.post("/api/conversations", json=payload)
+            self.assertEqual(response.status_code, 201)
+            create.assert_called_once_with("Oi", "Olá", "Padrão")
+        with patch.object(web.chat_storage, "get_conversation", return_value=None) as get:
+            self.assertEqual(client.get("/api/conversations/missing").status_code, 404)
+            get.assert_called_once_with("missing")
+        with patch.object(web.chat_storage, "append_exchange", return_value=True) as append:
+            self.assertEqual(client.post("/api/conversations/new/exchanges", json=payload).status_code, 200)
+            append.assert_called_once_with("new", "Oi", "Olá", "Padrão")
+        with patch.object(web.chat_storage, "delete_conversation", return_value=True) as delete:
+            self.assertEqual(client.delete("/api/conversations/new").status_code, 200)
+            delete.assert_called_once_with("new")
+
     def test_estimated_cost_range_uses_cache_and_model_rates(self):
         usage = SimpleNamespace(
             prompt_tokens=1_000_000,
