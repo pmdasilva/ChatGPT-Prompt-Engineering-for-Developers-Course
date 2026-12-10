@@ -1,0 +1,18 @@
+{
+  "source": "https://api-docs.deepseek.com/quick_start/pricing",
+  "verified_at": "2026-12-09",
+  "currency": "USD",
+  "prices_per_million_tokens": {
+    "deepseek-flash": {
+      "cache_hit": "0.006",
+      "cache_miss": "0.30",
+      "completion": "1.20"
+    },
+    "deepseek-v4-pro": {
+      "cache_hit": "0.044",
+      "cache_miss": "1.32",
+      "completion": "3.96"
+    }
+  },
+  "off_peak_multiplier": "0.5"
+}

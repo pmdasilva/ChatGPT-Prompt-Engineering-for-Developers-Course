@@ -1,10 +1,18 @@
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI, HTTPException
 
 import app as web
-from chatbot import DEFAULT_PROMPT_PROFILE, PromptProfile
+from chatbot import (
+    DEFAULT_PROMPT_PROFILE,
+    AnswerMetrics,
+    AnswerResult,
+    PromptProfile,
+    estimate_cost_range,
+    generate_answer_with_metrics,
+)
 
 
 def make_profile(name: str = "Tutor") -> PromptProfile:
@@ -23,6 +31,83 @@ def make_profile(name: str = "Tutor") -> PromptProfile:
 
 
 class FastAPIAppTests(unittest.TestCase):
+    def test_estimated_cost_range_uses_cache_and_model_rates(self):
+        usage = SimpleNamespace(
+            prompt_tokens=1_000_000,
+            prompt_cache_hit_tokens=250_000,
+            prompt_cache_miss_tokens=750_000,
+            completion_tokens=1_000_000,
+        )
+        self.assertEqual(
+            estimate_cost_range("deepseek-flash", usage, "https://api.deepseek.com/"),
+            (0.71325, 1.4265),
+        )
+        self.assertEqual(
+            estimate_cost_range("deepseek-v4-pro", usage, "https://api.deepseek.com/"),
+            (2.4805, 4.961),
+        )
+
+    def test_estimated_cost_is_unavailable_without_reliable_inputs(self):
+        usage = SimpleNamespace(prompt_tokens=10, completion_tokens=5)
+        self.assertIsNone(estimate_cost_range("deepseek-flash", usage, "https://api.deepseek.com/"))
+        usage.prompt_cache_hit_tokens = 2
+        usage.prompt_cache_miss_tokens = 7
+        self.assertIsNone(estimate_cost_range("deepseek-flash", usage, "https://api.deepseek.com/"))
+        usage.prompt_cache_miss_tokens = 8
+        self.assertIsNone(estimate_cost_range("unknown", usage, "https://api.deepseek.com/"))
+        self.assertIsNone(estimate_cost_range("deepseek-flash", usage, "https://example.com/"))
+
+    def test_answer_metrics_include_cost_range(self):
+        response = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Resposta"))],
+            usage=SimpleNamespace(
+                prompt_tokens=10,
+                completion_tokens=5,
+                total_tokens=15,
+                prompt_cache_hit_tokens=2,
+                prompt_cache_miss_tokens=8,
+            ),
+        )
+        client = Mock()
+        client.base_url = "https://api.deepseek.com/"
+        client.chat.completions.create.return_value = response
+        result = generate_answer_with_metrics(client, "Teste")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.metrics.estimated_cost_min_usd, 0.000004206)
+        self.assertEqual(result.metrics.estimated_cost_max_usd, 0.000008412)
+
+    def test_answer_metrics_use_api_usage_and_measure_response(self):
+        response = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Olá mundo"))],
+            usage=SimpleNamespace(prompt_tokens=12, completion_tokens=5, total_tokens=17),
+        )
+        client = Mock()
+        client.chat.completions.create.return_value = response
+        with patch("chatbot.time.perf_counter", side_effect=[10.0, 11.25]):
+            result = generate_answer_with_metrics(client, "Teste")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result.answer, "Olá mundo")
+        self.assertEqual(result.metrics.response_time, 1.25)
+        self.assertEqual(result.metrics.prompt_tokens, 12)
+        self.assertEqual(result.metrics.completion_tokens, 5)
+        self.assertEqual(result.metrics.total_tokens, 17)
+        self.assertEqual(result.metrics.characters, 9)
+
+    def test_answer_metrics_allow_missing_usage(self):
+        response = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Resposta"))],
+            usage=None,
+        )
+        client = Mock()
+        client.chat.completions.create.return_value = response
+        result = generate_answer_with_metrics(client, "Teste")
+
+        self.assertIsNotNone(result)
+        self.assertIsNone(result.metrics.prompt_tokens)
+        self.assertIsNone(result.metrics.completion_tokens)
+        self.assertIsNone(result.metrics.total_tokens)
+
     def test_exports_vercel_fastapi_entrypoint_and_serves_interface(self):
         self.assertIsInstance(web.app, FastAPI)
         self.assertIn("/", {route.path for route in web.app.routes})
@@ -59,6 +144,29 @@ class FastAPIAppTests(unittest.TestCase):
             [("Aluno", "Pergunta anterior")],
             DEFAULT_PROMPT_PROFILE,
         )
+
+    def test_playground_returns_metrics_without_chat_history(self):
+        request = web.ChatInput(
+            message="Pergunta",
+            prompt_name="Padrão",
+            history=[web.ChatTurn(role="user", content="Anterior")],
+        )
+        result = AnswerResult(
+            answer="Resposta",
+            metrics=AnswerMetrics(1.25, 12, 5, 17, 8),
+        )
+        client = object()
+        with (
+            patch.object(web, "_get_profile", return_value=DEFAULT_PROMPT_PROFILE),
+            patch.object(web, "_get_client", return_value=client),
+            patch.object(web, "generate_answer_with_metrics", return_value=result) as generate,
+        ):
+            response = web.playground(request)
+
+        generate.assert_called_once_with(client, "Pergunta", [], DEFAULT_PROMPT_PROFILE)
+        self.assertEqual(response["answer"], "Resposta")
+        self.assertEqual(response["metrics"]["total_tokens"], 17)
+        self.assertEqual(response["metrics"]["characters"], 8)
 
     def test_reserved_default_prompt_cannot_be_created(self):
         payload = web.PromptInput(

@@ -55,6 +55,10 @@ Com o ambiente virtual preparado e as variáveis configuradas no `.env`, execute
 
 Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt e Playground. O histórico do chat fica no navegador durante a sessão; os perfis podem ser salvos localmente ou no MongoDB.
 
+No Playground, cada resposta exibe tempo, caracteres, tokens e um custo estimado em dólares. A estimativa usa a tarifa de pico da DeepSeek, independentemente do horário ou de feriados, e valores positivos inferiores a US$ 0,01 aparecem como `< US$ 0,01`. O cálculo considera os tokens com e sem cache informados pela API; se eles não estiverem disponíveis, ou se outro provedor for usado, o custo aparece como indisponível. A cobrança real pode ser diferente.
+
+As tarifas por modelo ficam em `deepseek_pricing.json`, com a fonte e a data de consulta. Confira periodicamente a [tabela oficial](https://api-docs.deepseek.com/quick_start/pricing), pois os preços podem mudar.
+
 ### Interface Streamlit alternativa
 
 Para executar a versão Streamlit:
