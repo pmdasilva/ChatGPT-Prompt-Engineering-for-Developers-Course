@@ -223,6 +223,16 @@ HTML_PAGE = r"""<!doctype html>
     .message.assistant { margin-right: auto; border: 1px solid #e2e6ef; background: white; }
     .message > strong { display: block; font-size: .82rem; color: var(--lavender); margin-bottom: 9px; }
     .message .content { overflow-wrap: anywhere; line-height: 1.7; }
+    .markdown-table { max-width: 100%; overflow-x: auto; margin: 12px 0 16px; }
+    .markdown-table table { border-collapse: collapse; width: 100%; }
+    .markdown-table th, .markdown-table td {
+      border: 1px solid var(--line);
+      padding: 8px 12px;
+      text-align: left;
+      vertical-align: top;
+      min-width: 100px;
+    }
+    .markdown-table th { background: #f3f5f9; color: var(--navy); }
     .message .content h1, .message .content h2, .message .content h3 {
       margin: 18px 0 9px;
       color: var(--navy);
@@ -633,6 +643,14 @@ HTML_PAGE = r"""<!doctype html>
       let list = null;
       let codeLines = [];
       let insideCode = false;
+      const lines = String(markdown).replace(/\r\n?/g, "\n").split("\n");
+
+      function tableCells(line) {
+        let text = line.trim();
+        if (text.startsWith("|")) text = text.slice(1);
+        if (text.endsWith("|") && !text.endsWith("\\|")) text = text.slice(0, -1);
+        return text.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+      }
 
       function flushParagraph() {
         if (!paragraph.length) return;
@@ -646,7 +664,8 @@ HTML_PAGE = r"""<!doctype html>
         list = null;
       }
 
-      for (const line of String(markdown).replace(/\r\n?/g, "\n").split("\n")) {
+      for (let index = 0; index < lines.length; index++) {
+        const line = lines[index];
         if (line.trim().startsWith("```")) {
           flushParagraph();
           flushList();
@@ -671,6 +690,45 @@ HTML_PAGE = r"""<!doctype html>
           flushParagraph();
           flushList();
           continue;
+        }
+
+        const separator = lines[index + 1];
+        if (line.includes("|") && separator && separator.includes("|")) {
+          const headers = tableCells(line);
+          const columns = tableCells(separator);
+          if (headers.length === columns.length && columns.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+            flushParagraph();
+            flushList();
+            const wrapper = document.createElement("div");
+            wrapper.className = "markdown-table";
+            const table = document.createElement("table");
+            const head = document.createElement("thead");
+            const headerRow = document.createElement("tr");
+            headers.forEach((header) => {
+              const cell = document.createElement("th");
+              cell.scope = "col";
+              appendInline(cell, header);
+              headerRow.append(cell);
+            });
+            head.append(headerRow);
+            table.append(head);
+            const body = document.createElement("tbody");
+            index++;
+            while (index + 1 < lines.length && lines[index + 1].trim() && lines[index + 1].includes("|")) {
+              const cells = tableCells(lines[++index]);
+              const row = document.createElement("tr");
+              headers.forEach((_, column) => {
+                const cell = document.createElement("td");
+                appendInline(cell, cells[column] || "");
+                row.append(cell);
+              });
+              body.append(row);
+            }
+            table.append(body);
+            wrapper.append(table);
+            container.append(wrapper);
+            continue;
+          }
         }
 
         const heading = line.match(/^(#{1,3})\s+(.+)$/);

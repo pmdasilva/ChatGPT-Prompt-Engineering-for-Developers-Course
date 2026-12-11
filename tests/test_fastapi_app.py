@@ -32,6 +32,28 @@ def make_profile(name: str = "Tutor") -> PromptProfile:
 
 
 class FastAPIAppTests(unittest.TestCase):
+    def test_default_prompt_sends_conditional_instructions_with_each_question(self):
+        client = Mock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Resposta"))],
+            usage=None,
+        )
+        for question in (
+            "Como funciona uma rede neural?",
+            "Explique passo a passo o treinamento.",
+            "Compare Random Forest e XGBoost.",
+            "O que é overfitting?",
+        ):
+            with self.subTest(question=question):
+                generate_answer_with_metrics(client, question)
+                messages = client.chat.completions.create.call_args.kwargs["messages"]
+                self.assertEqual(messages[0]["role"], "system")
+                for expression in ("como funciona", "passo a passo", "compare"):
+                    self.assertIn(expression, messages[0]["content"])
+                self.assertIn("responda diretamente", messages[0]["content"])
+                self.assertIn("Formate tabelas em Markdown", messages[0]["content"])
+                self.assertIn(question, messages[-1]["content"])
+
     def test_shared_history_endpoints(self):
         client = TestClient(web.app)
         payload = {"message": "Oi", "answer": "Olá", "prompt_name": "Padrão"}
