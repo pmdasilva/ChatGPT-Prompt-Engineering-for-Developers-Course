@@ -4,6 +4,10 @@ HTML_PAGE = r"""<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tutor de IA &amp; Machine Learning</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
   <style>
     :root {
       color-scheme: light;
@@ -194,6 +198,26 @@ HTML_PAGE = r"""<!doctype html>
     button.primary:hover { background: var(--bluegray); box-shadow: 0 5px 14px #1c2a4b26; }
     button.secondary { background: white; border: 1px solid #cfd5e3; color: var(--slate); }
     button.secondary:hover { background: #f3f5f9; }
+    .challenge-header { display: flex; justify-content: space-between; gap: 24px; align-items: start; }
+    .challenge-progress { width: min(280px, 100%); }
+    .challenge-progress strong, .challenge-progress span { display: block; }
+    .challenge-progress progress { display: block; width: 100%; height: 12px; margin: 8px 0; accent-color: #24765a; }
+    .challenge-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin: 20px 0; }
+    .challenge-tabs button { border-radius: 0; background: transparent; border-bottom: 3px solid transparent; }
+    .challenge-tabs button.active { border-bottom-color: #24765a; color: #15583f; }
+    .challenge-meta { color: #24765a; font-weight: 700; font-size: .88rem; }
+    #challenge-answer { min-height: 260px; font-family: Consolas, monospace; line-height: 1.5; tab-size: 4; }
+    .CodeMirror { height: 300px; border: 1px solid #d1d7e4; border-radius: 6px; font-family: Consolas, monospace; font-size: .95rem; line-height: 1.5; }
+    .CodeMirror-focused { border-color: var(--lavender); box-shadow: 0 0 0 3px #5e698f24; }
+    .CodeMirror-scroll { min-width: 0; }
+    .challenge-result { border-left: 3px solid #24765a; padding: 4px 16px; margin-top: 20px; overflow-wrap: anywhere; }
+    .challenge-result.incorrect { border-left-color: #bf7126; }
+    .challenge-result pre, .challenge-history pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .challenge-history details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+    .challenge-history summary { cursor: pointer; font-weight: 650; }
+    .draft-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .draft-item strong { overflow-wrap: anywhere; }
+    @media (max-width: 700px) { .challenge-header { flex-direction: column; } }
     #chat-view { display: flex; flex-direction: column; }
     #chat-view[hidden] { display: none !important; }
     .chat-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
@@ -326,7 +350,7 @@ HTML_PAGE = r"""<!doctype html>
     .app-layout { width: min(100% - 28px, 600px); display: block; }
     .sidebar { position: static; min-height: auto; margin-top: 14px; padding: 10px; border-radius: 13px; }
     .sidebar-label, .sidebar-footer { display: none; }
-    nav { display: flex; gap: 4px; }
+    nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
     nav button { flex: 1; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 6px; font-size: .86rem; }
     .nav-icon { display: none; }
     main { padding: 14px 0 28px; }
@@ -370,6 +394,7 @@ HTML_PAGE = r"""<!doctype html>
       <button class="active" data-view="chat-view"><span class="nav-icon" aria-hidden="true">01</span>Chat</button>
       <button data-view="config-view"><span class="nav-icon" aria-hidden="true">02</span>Configuração do prompt</button>
       <button data-view="playground-view"><span class="nav-icon" aria-hidden="true">03</span>Playground</button>
+      <button data-view="challenge-view"><span class="nav-icon" aria-hidden="true">04</span>Desafios</button>
     </nav>
     <div class="sidebar-footer">
       <div class="sidebar-avatar" aria-hidden="true">IA</div>
@@ -408,6 +433,38 @@ HTML_PAGE = r"""<!doctype html>
         <input id="chat-message" maxlength="8000" placeholder="Escreva sua pergunta sobre IA..." required>
         <button id="send-chat" class="primary" type="submit">Enviar</button>
       </form>
+    </section>
+
+    <section id="challenge-view" class="view panel" hidden>
+      <div class="challenge-header">
+        <div><h2>Desafios diários</h2><p class="muted">Pratique, receba feedback e acompanhe seu progresso.</p></div>
+        <div class="challenge-progress" aria-live="polite">
+          <strong id="challenge-level">Nível 1</strong>
+          <progress id="challenge-progress" max="100" value="0" aria-label="Progresso até o próximo nível"></progress>
+          <span id="challenge-xp" class="muted">0 / 100 XP</span>
+        </div>
+      </div>
+      <p class="history-warning">Atividades concluídas e progresso são compartilhados. Rascunhos ficam neste navegador. Não envie dados sensíveis.</p>
+      <div class="challenge-tabs" role="tablist" aria-label="Desafios">
+        <button id="challenge-daily-tab" class="active" type="button" role="tab" aria-selected="true" aria-controls="challenge-daily">Desafio do dia</button>
+        <button id="challenge-drafts-tab" type="button" role="tab" aria-selected="false" aria-controls="challenge-drafts">Rascunhos</button>
+        <button id="challenge-history-tab" type="button" role="tab" aria-selected="false" aria-controls="challenge-history">Exercícios resolvidos</button>
+      </div>
+      <div id="challenge-daily" role="tabpanel" aria-labelledby="challenge-daily-tab">
+        <label for="challenge-subject">Tema</label>
+        <select id="challenge-subject"><option value="python">Python</option><option value="javascript">JavaScript</option><option value="ia">Inteligência artificial</option></select>
+        <p id="challenge-date" class="challenge-meta"></p>
+        <h3 id="challenge-title">Carregando desafio...</h3>
+        <p id="challenge-description"></p>
+        <form id="challenge-form">
+          <label for="challenge-answer">Sua resposta</label>
+          <textarea id="challenge-answer" maxlength="12000" spellcheck="false"></textarea>
+          <div class="actions"><button id="review-challenge" class="primary" type="submit">Revisar atividade</button><button id="refresh-challenge" class="secondary" type="button">Atualizar desafio</button><button id="today-challenge" class="secondary" type="button" hidden>Desafio de hoje</button></div>
+        </form>
+        <div id="challenge-feedback" class="challenge-result" aria-live="polite" hidden></div>
+      </div>
+      <div id="challenge-drafts" class="challenge-history" role="tabpanel" aria-labelledby="challenge-drafts-tab" hidden></div>
+      <div id="challenge-history" class="challenge-history" role="tabpanel" aria-labelledby="challenge-history-tab" hidden></div>
     </section>
 
     <section id="config-view" class="view panel" hidden>
@@ -508,7 +565,44 @@ HTML_PAGE = r"""<!doctype html>
   <script>
     const $ = (selector) => document.querySelector(selector);
     const state = { prompts: [], activeName: "Padrão", editingName: null, history: [], conversationId: null };
+    const challengeState = { current: null, drafts: {}, loadVersion: 0, busy: false };
     const notice = $("#notice");
+    const draftPrefix = "tutor.challengeDraft.";
+    let restoringChallengeAnswer = false;
+    const challengeEditor = window.CodeMirror ? CodeMirror.fromTextArea($("#challenge-answer"), {
+      lineNumbers: true,
+      mode: "python",
+      indentUnit: 4,
+      lineWrapping: false,
+      readOnly: "nocursor",
+      extraKeys: { Tab: false },
+    }) : null;
+    if (challengeEditor) {
+      challengeEditor.getInputField().setAttribute("aria-label", "Sua resposta");
+      challengeEditor.on("beforeChange", (editor, change) => {
+        const selected = editor.getRange(change.from, change.to);
+        if (editor.getValue().length - selected.length + change.text.join("\n").length > 12000) change.cancel();
+      });
+      challengeEditor.on("change", (editor) => {
+        editor.save();
+        $("#challenge-answer").dispatchEvent(new Event("input"));
+      });
+    }
+
+    function setChallengeAnswer(value) {
+      restoringChallengeAnswer = true;
+      try {
+        if (challengeEditor) challengeEditor.setValue(value);
+        else $("#challenge-answer").value = value;
+      } finally {
+        restoringChallengeAnswer = false;
+      }
+    }
+
+    function setChallengeAnswerDisabled(disabled) {
+      $("#challenge-answer").disabled = disabled;
+      if (challengeEditor) challengeEditor.setOption("readOnly", disabled ? "nocursor" : false);
+    }
 
     function showNotice(message, isError = false) {
       notice.textContent = message;
@@ -599,6 +693,8 @@ HTML_PAGE = r"""<!doctype html>
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
       showNotice("");
+      if (viewId === "challenge-view") loadChallenge(challengeState.current?.date || null);
+      if (viewId === "challenge-view" && challengeEditor) challengeEditor.refresh();
     }
 
     function appendInline(parent, text) {
@@ -829,6 +925,243 @@ HTML_PAGE = r"""<!doctype html>
       $("#prompt-form").hidden = false;
       $("#prompt-name").focus();
     }
+
+    function renderProgress(progress) {
+      $("#challenge-level").textContent = `Nível ${progress.level} · ${progress.xp} XP total`;
+      $("#challenge-progress").max = progress.next_level_xp;
+      $("#challenge-progress").value = progress.level_xp;
+      $("#challenge-xp").textContent = `${progress.level_xp} / ${progress.next_level_xp} XP para o próximo nível`;
+    }
+
+    function renderChallengeFeedback(correct, feedback, example = "") {
+      const result = $("#challenge-feedback");
+      result.replaceChildren();
+      result.classList.toggle("incorrect", !correct);
+      const heading = document.createElement("h3");
+      heading.textContent = correct ? "Atividade concluída" : "Continue praticando";
+      result.append(heading);
+      renderMarkdown(result, feedback);
+      if (example) {
+        const label = document.createElement("h3");
+        label.textContent = "Exemplo de solução";
+        result.append(label);
+        renderMarkdown(result, example);
+      }
+      result.hidden = false;
+    }
+
+    function readDrafts() {
+      try {
+        for (let index = 0; index < localStorage.length; index++) {
+          const key = localStorage.key(index);
+          if (!key || !key.startsWith(draftPrefix)) continue;
+          try {
+            const draft = JSON.parse(localStorage.getItem(key));
+            if (draft && draft.challenge && typeof draft.answer === "string" &&
+                typeof draft.challenge.id === "string" && typeof draft.challenge.title === "string" &&
+                /^\d{4}-\d{2}-\d{2}:(python|javascript|ia)$/.test(draft.challenge.id) &&
+                draft.challenge.id === `${draft.challenge.date}:${draft.challenge.subject}` &&
+                key === draftPrefix + draft.challenge.id && draft.answer.trim() &&
+                !challengeState.drafts[draft.challenge.id]) {
+              challengeState.drafts[draft.challenge.id] = draft;
+            }
+          } catch (error) {
+            continue;
+          }
+        }
+      } catch (error) {
+        showNotice("Não foi possível acessar os rascunhos salvos neste navegador.", true);
+      }
+    }
+
+    function saveDraft(challenge, answer) {
+      const key = draftPrefix + challenge.id;
+      if (answer.trim()) challengeState.drafts[challenge.id] = { challenge, answer };
+      else delete challengeState.drafts[challenge.id];
+      try {
+        if (answer.trim()) localStorage.setItem(key, JSON.stringify(challengeState.drafts[challenge.id]));
+        else localStorage.removeItem(key);
+      } catch (error) {
+        showNotice("Não foi possível salvar o rascunho no navegador; ele será perdido ao sair da página.", true);
+      }
+    }
+
+    function renderDrafts() {
+      readDrafts();
+      const container = $("#challenge-drafts");
+      container.replaceChildren();
+      const drafts = Object.values(challengeState.drafts).sort((first, second) => second.challenge.id.localeCompare(first.challenge.id));
+      if (!drafts.length) {
+        container.textContent = "Nenhum rascunho salvo neste navegador.";
+        return;
+      }
+      for (const draft of drafts) {
+        const row = document.createElement("div");
+        row.className = "draft-item";
+        const title = document.createElement("strong");
+        title.textContent = `${draft.challenge.date.split("-").reverse().join("/")} · ${draft.challenge.subject.toUpperCase()} · ${draft.challenge.title}`;
+        const actions = document.createElement("div");
+        const resume = document.createElement("button");
+        resume.type = "button";
+        resume.className = "secondary";
+        resume.textContent = "Continuar";
+        resume.addEventListener("click", () => {
+          $("#challenge-subject").value = draft.challenge.subject;
+          selectChallengeTab("daily");
+          loadChallenge(draft.challenge.date);
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary";
+        remove.textContent = "Excluir";
+        remove.addEventListener("click", () => {
+          if (!window.confirm("Excluir este rascunho?")) return;
+          saveDraft(draft.challenge, "");
+          renderDrafts();
+        });
+        actions.append(resume, remove);
+        row.append(title, actions);
+        container.append(row);
+      }
+    }
+
+    async function loadChallenge(day = null) {
+      if (challengeState.busy) return;
+      const version = ++challengeState.loadVersion;
+      const subject = $("#challenge-subject").value;
+      challengeState.current = null;
+      $("#review-challenge").disabled = true;
+      setChallengeAnswerDisabled(true);
+      $("#challenge-feedback").hidden = true;
+      $("#challenge-title").textContent = "Carregando desafio...";
+      $("#challenge-description").textContent = "";
+      $("#challenge-date").textContent = "";
+      try {
+        const dayQuery = day ? `&day=${encodeURIComponent(day)}` : "";
+        const data = await request(`/api/challenges/daily?subject=${encodeURIComponent(subject)}${dayQuery}`);
+        if (version !== challengeState.loadVersion) return;
+        challengeState.current = data.challenge;
+        $("#challenge-title").textContent = data.challenge.title;
+        $("#challenge-description").textContent = data.challenge.description;
+        $("#challenge-date").textContent = `${data.challenge.date.split("-").reverse().join("/")} · ${data.challenge.xp} XP`;
+        $("#today-challenge").hidden = data.challenge.date === data.today;
+        if (challengeEditor) challengeEditor.setOption("mode", subject === "ia" ? null : subject);
+        readDrafts();
+        const draft = challengeState.drafts[data.challenge.id];
+        setChallengeAnswer(draft?.answer || data.completion?.answer || "");
+        setChallengeAnswerDisabled(Boolean(data.completion));
+        $("#review-challenge").disabled = Boolean(data.completion) || !data.storage_available;
+        if (data.completion) renderChallengeFeedback(true, data.completion.feedback);
+        if (data.storage_available) {
+          renderProgress(data.progress);
+          showNotice(data.completion && draft ? "Atividade já concluída; seu rascunho local está disponível para consulta." : "");
+        } else {
+          $("#challenge-level").textContent = "Progresso indisponível";
+          $("#challenge-progress").value = 0;
+          $("#challenge-xp").textContent = "Não foi possível consultar o XP.";
+          showNotice("MongoDB indisponível. Você pode salvar rascunhos neste navegador, mas a revisão e o progresso estão indisponíveis.", true);
+        }
+      } catch (error) {
+        if (version !== challengeState.loadVersion) return;
+        $("#challenge-title").textContent = "Desafio indisponível";
+        showNotice(error.message, true);
+      }
+    }
+
+    async function loadCompletedChallenges() {
+      const container = $("#challenge-history");
+      container.textContent = "Carregando atividades...";
+      try {
+        const records = await request("/api/challenges/completed");
+        container.replaceChildren();
+        if (!records.length) {
+          container.textContent = "Nenhuma atividade concluída ainda.";
+          return;
+        }
+        for (const record of records) {
+          const item = document.createElement("details");
+          const summary = document.createElement("summary");
+          const challenge = record.challenge;
+          summary.textContent = `${challenge.date.split("-").reverse().join("/")} · ${challenge.subject.toUpperCase()} · ${challenge.title} · ${challenge.xp} XP`;
+          const description = document.createElement("p");
+          description.textContent = challenge.description;
+          const answerTitle = document.createElement("h3");
+          answerTitle.textContent = "Resposta";
+          const answer = document.createElement("pre");
+          answer.textContent = record.answer;
+          const feedbackTitle = document.createElement("h3");
+          feedbackTitle.textContent = "Feedback";
+          const feedback = document.createElement("div");
+          renderMarkdown(feedback, record.feedback);
+          item.append(summary, description, answerTitle, answer, feedbackTitle, feedback);
+          container.append(item);
+        }
+      } catch (error) {
+        container.textContent = "Não foi possível carregar as atividades.";
+        showNotice(error.message, true);
+      }
+    }
+
+    $("#challenge-subject").addEventListener("change", () => loadChallenge());
+    $("#refresh-challenge").addEventListener("click", () => loadChallenge(challengeState.current?.date || null));
+    $("#today-challenge").addEventListener("click", () => loadChallenge());
+    $("#challenge-answer").addEventListener("input", (event) => {
+      if (challengeState.current && !restoringChallengeAnswer) saveDraft(challengeState.current, event.target.value);
+    });
+    function selectChallengeTab(tab) {
+      for (const name of ["daily", "drafts", "history"]) {
+        const selected = name === tab;
+        $(`#challenge-${name}-tab`).classList.toggle("active", selected);
+        $(`#challenge-${name}-tab`).setAttribute("aria-selected", String(selected));
+        $(`#challenge-${name}`).hidden = !selected;
+      }
+      if (tab === "history") loadCompletedChallenges();
+      if (tab === "drafts") renderDrafts();
+      if (tab === "daily" && challengeEditor) challengeEditor.refresh();
+    }
+    for (const tab of ["daily", "drafts", "history"]) {
+      $(`#challenge-${tab}-tab`).addEventListener("click", () => selectChallengeTab(tab));
+    }
+    $("#challenge-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const challenge = challengeState.current;
+      const answer = $("#challenge-answer").value.trim();
+      if (!challenge || !answer) return;
+      challengeState.busy = true;
+      $("#review-challenge").disabled = true;
+      $("#refresh-challenge").disabled = true;
+      $("#challenge-subject").disabled = true;
+      setChallengeAnswerDisabled(true);
+      $("#review-challenge").textContent = "Revisando...";
+      try {
+        const result = await request("/api/challenges/review", {
+          method: "POST",
+          body: JSON.stringify({ subject: challenge.subject, challenge_id: challenge.id, answer }),
+        });
+        renderChallengeFeedback(result.review.correct, result.review.feedback, result.review.example);
+        renderProgress(result.progress);
+        if (result.review.correct) {
+          if (result.awarded) saveDraft(challenge, "");
+          if (!result.awarded) {
+            challengeState.busy = false;
+            await loadChallenge(challenge.date);
+          }
+        } else {
+          $("#review-challenge").disabled = false;
+          setChallengeAnswerDisabled(false);
+        }
+        showNotice("");
+      } catch (error) {
+        showNotice(error.message, true);
+        $("#review-challenge").disabled = false;
+        setChallengeAnswerDisabled(false);
+      } finally {
+        challengeState.busy = false;
+        $("#challenge-subject").disabled = false;
+        $("#refresh-challenge").disabled = false;
+        $("#review-challenge").textContent = "Revisar atividade";
+      }
+    });
 
     document.querySelectorAll("nav button").forEach((button) => {
       button.addEventListener("click", () => switchView(button.dataset.view));

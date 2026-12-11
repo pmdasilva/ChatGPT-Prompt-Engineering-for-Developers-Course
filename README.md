@@ -53,7 +53,17 @@ Com o ambiente virtual preparado e as variáveis configuradas no `.env`, execute
 .\.venv\Scripts\python.exe -m uvicorn app:app --reload
 ```
 
-Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt e Playground. O histórico compartilhado do chat pode ser salvo no MongoDB; os perfis de prompt podem ser salvos localmente ou no MongoDB.
+Abra `http://localhost:8000`. A interface inclui Chat, Configuração do prompt, Playground e Desafios. O histórico compartilhado do chat pode ser salvo no MongoDB; os perfis de prompt podem ser salvos localmente ou no MongoDB.
+
+### Desafios diários
+
+Escolha Python, JavaScript ou IA e responda ao desafio do dia. A DeepSeek revisa a resposta e, se considerar a atividade correta, registra a conclusão e concede 25 XP; a cada 100 XP o nível aumenta. Uma conclusão por tema e data concede XP uma única vez. Há dez enunciados predefinidos por tema na rotação ampliada a partir de 12/12/2026; os desafios usam a data UTC. As atividades concluídas e seus feedbacks ficam disponíveis em Exercícios resolvidos.
+
+Os desafios exigem `DEEPSEEK_API_KEY`, `MONGODB_URI` e, opcionalmente, `MONGODB_DATABASE`. Como não há login, desafios, respostas, histórico e progresso são **compartilhados por todos os visitantes**. Não envie informações sensíveis. A revisão é feita por IA e pode conter erros; o código enviado não é executado nem testado automaticamente. Esta funcionalidade está disponível na interface FastAPI.
+
+O editor usa CodeMirror carregado de um CDN; caso ele esteja indisponível, uma caixa de texto simples é usada. Os rascunhos são salvos automaticamente neste navegador e podem ser retomados pela aba Rascunhos, inclusive em outro dia. Eles não são sincronizados entre dispositivos e podem ser perdidos ao limpar os dados do navegador ou usar navegação privada. Outras pessoas que usam o mesmo navegador podem lê-los. A interface avisa se o navegador impedir a gravação local.
+
+Se o MongoDB estiver inacessível, o enunciado e os rascunhos locais continuam disponíveis, mas revisão, XP e registro das conclusões ficam indisponíveis até a conexão ser restabelecida.
 
 No Playground, cada resposta exibe tempo, caracteres, tokens e um custo estimado em dólares. A estimativa usa a tarifa de pico da DeepSeek, independentemente do horário ou de feriados, e valores positivos inferiores a US$ 0,01 aparecem como `< US$ 0,01`. O cálculo considera os tokens com e sem cache informados pela API; se eles não estiverem disponíveis, ou se outro provedor for usado, o custo aparece como indisponível. A cobrança real pode ser diferente.
 
