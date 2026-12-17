@@ -168,6 +168,37 @@ class FastAPIAppTests(unittest.TestCase):
             ["Padrão", "Tutor"],
         )
 
+    def test_study_draft_extracts_fields_without_writing_a_record(self):
+        client = Mock()
+        user_input = {"description": "Ontem fiz um curso de Python das 19h às 20h30.", "today": "2026-12-17", "selected_date": "2026-12-15"}
+        client.chat.completions.create.return_value = SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content='{"name":"Python","type":"Curso","start":"2026-12-16T19:00","end":"2026-12-16T20:30"}'),
+        )])
+        with patch.object(web, "_get_client", return_value=client):
+            response = TestClient(web.app).post("/api/studies/draft", json=user_input)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.json(), {"name": "Python", "type": "Curso", "start": "2026-12-16T19:00", "end": "2026-12-16T20:30"})
+        self.assertIn('"hoje_local": "2026-12-17"', client.chat.completions.create.call_args.kwargs["messages"][1]["content"])
+
+    def test_study_draft_handles_missing_and_invalid_times(self):
+        client = Mock()
+        user_input = {"description": "Estudei Python.", "today": "2026-12-17", "selected_date": "2026-12-17"}
+        with patch.object(web, "_get_client", return_value=client):
+            for content, status, expected_end in (
+                ('{"name":"Python"}', 200, None),
+                ('{"start":"2026-12-17T19:00","end":"2026-12-17T18:00"}', 200, None),
+                ('{"start":"2026-02-31T09:00"}', 502, None),
+            ):
+                with self.subTest(content=content):
+                    client.chat.completions.create.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                        message=SimpleNamespace(content=content),
+                    )])
+                    response = TestClient(web.app).post("/api/studies/draft", json=user_input)
+                    self.assertEqual(response.status_code, status)
+                    if status == 200:
+                        self.assertEqual(response.json()["end"], expected_end)
+
     def test_chat_converts_history_and_uses_selected_prompt(self):
         request = web.ChatInput(
             message="Pergunta atual",
